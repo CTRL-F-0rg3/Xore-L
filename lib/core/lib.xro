@@ -1,0 +1,8 @@
+// core — podstawowa biblioteka xore.
+//
+// Działa wszędzie, także bez systemu operacyjnego (pliki .elf i .bin):
+// nie korzysta z biblioteki C ani z wywołań systemowych.
+//
+//   use import core::math;      // math::sqrt(2.0), math::PI
+
+public const VERSION : str = "0.1.0";

@@ -1,0 +1,70 @@
+// core::math — funkcje matematyczne napisane w czystym xore.
+
+public const PI  : f64 = 3.141592653589793;
+public const TAU : f64 = 6.283185307179586;
+public const E   : f64 = 2.718281828459045;
+
+// ---------- liczby zmiennoprzecinkowe ----------
+
+public pure fn abs(x : f64) -> f64 = if x < 0.0 { -x } else { x };
+
+public pure fn min(a : f64, b : f64) -> f64 = if a < b { a } else { b };
+
+public pure fn max(a : f64, b : f64) -> f64 = if a > b { a } else { b };
+
+public pure fn clamp(x : f64, low : f64, high : f64) -> f64 = min(max(x, low), high);
+
+// x do potęgi całkowitej, np. pow(2.0, 10) == 1024.0
+public pure fn pow(base : f64, exponent : i32) -> f64 = base ** exponent;
+
+// Pierwiastek kwadratowy metodą Newtona: kolejne przybliżenia g = (g + x / g) / 2
+// zbiegają się bardzo szybko; kończymy, gdy przybliżenie przestaje się zmieniać.
+public pure fn sqrt(x : f64)
+    requires (x >= 0.0)
+    -> f64
+{
+    if x == 0.0 {
+        return 0.0;
+    }
+    let mut guess : f64 = if x > 1.0 { x / 2.0 } else { 1.0 };
+    let mut step : i32 = 0;
+    while step < 100 {
+        let next : f64 = (guess + x / guess) / 2.0;
+        if next == guess {
+            break;
+        }
+        guess = next;
+        step += 1;
+    }
+    guess
+}
+
+// Część całkowita w dół, np. floor(-1.5) == -2.0 (dla |x| < 2^63).
+public pure fn floor(x : f64) -> f64 {
+    let whole : f64 = (x as i64) as f64;
+    if whole > x { whole - 1.0 } else { whole }
+}
+
+public pure fn ceil(x : f64) -> f64 = -floor(-x);
+
+public pure fn round(x : f64) -> f64 = floor(x + 0.5);
+
+// ---------- liczby całkowite ----------
+
+public pure fn abs_int(x : i64) -> i64 = if x < 0 { -x } else { x };
+
+public pure fn min_int(a : i64, b : i64) -> i64 = if a < b { a } else { b };
+
+public pure fn max_int(a : i64, b : i64) -> i64 = if a > b { a } else { b };
+
+// Największy wspólny dzielnik (algorytm Euklidesa).
+public pure fn gcd(a : u64, b : u64) -> u64 {
+    let mut x : u64 = a;
+    let mut y : u64 = b;
+    while y != 0 {
+        let rest : u64 = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}

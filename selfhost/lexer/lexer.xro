@@ -1,0 +1,194 @@
+// Główna pętla leksera: białe znaki, komentarze, nazwy, dyrektywy i operatory.
+// Literały (liczby, napisy, znaki) są w `literals.xro`.
+//
+// Odpowiednik crates/xore_lexer/src/lexer.rs. Lekser nie zatrzymuje się na pierwszym błędzie,
+// tylko pomija błędny fragment i czyta dalej, żeby zgłosić od razu wszystkie problemy w pliku.
+//
+// Użycie:
+//
+//     let mut lexer : Lexer = Lexer::new(source);
+//     let mut token : Token = lexer.next_token();
+//     while token.kind != Eof { ...; token = lexer.next_token(); }
+
+use crate::diagnostics;
+use crate::diagnostics::Source;
+use crate::lexer::cursor::Cursor;
+use crate::lexer::literals;
+use crate::lexer::token;
+use crate::lexer::token::{Token, TokenKind};
+use crate::text::chars;
+
+public struct Lexer {
+    public source      : Source,
+    public cursor      : Cursor,
+    // ile błędów zgłosił lekser
+    public error_count : u32,
+    // gdzie w pliku zaczyna się czytany tekst (0, chyba że czytamy kawałek pliku)
+    public offset      : usize,
+}
+
+impl Lexer {
+    public fn new(source : Source) -> Self {
+        Self { source, cursor: Cursor::new(source.text), error_count: 0, offset: 0 }
+    }
+
+    // Lekser kawałka pliku `text`, który zaczyna się w bajcie `offset` (np. wartość z `f"{...}"`).
+    // Położenia tokenów i błędów są liczone w całym pliku.
+    public fn new_at(source : Source, text : str, offset : usize) -> Self {
+        Self { source, cursor: Cursor::new(text), error_count: 0, offset }
+    }
+
+    // Następny token. Na końcu pliku — `Eof` (także przy kolejnych wywołaniach).
+    public fn next_token(mut self) -> Token {
+        while true {
+            skip_whitespace_and_comments(self);
+
+            let start : usize = self.cursor.pos;
+            if self.cursor.at_end() {
+                return Token { kind: TokenKind::Eof, start: start + self.offset, end: start + self.offset };
+            }
+
+            let kind : TokenKind = read_token(self, self.cursor.peek());
+            if not is_invalid(kind) {
+                return Token { kind, start: start + self.offset, end: self.cursor.pos + self.offset };
+            }
+            // Błędny fragment: błąd jest zgłoszony, czytamy dalej.
+        }
+        Token { kind: TokenKind::Eof, start: self.cursor.pos, end: self.cursor.pos }
+    }
+
+    // Zgłasza błąd w miejscu `offset`. Lekser czyta dalej, żeby znaleźć kolejne.
+    public fn report(mut self, code : str, message : str, detail : str, offset : usize) -> unit {
+        diagnostics::report_error(self.source, code, message, detail, offset + self.offset);
+        self.error_count += 1;
+    }
+}
+
+// Wszystkie tokeny naraz; ostatni to zawsze `Eof`.
+public fn tokenize(mut lexer : Lexer) -> [Token] {
+    let mut tokens : [Token] = [];
+    while true {
+        let token : Token = lexer.next_token();
+        tokens.push(token);
+        if token.kind == TokenKind::Eof {
+            break;
+        }
+    }
+    tokens
+}
+
+fn is_invalid(kind : TokenKind) -> bool {
+    match kind {
+        TokenKind::Invalid => true,
+        _ => false,
+    }
+}
+
+// Czyta jeden token zaczynający się od znaku `c`.
+// Zwraca `Invalid`, jeśli fragment był błędny (błąd jest już zgłoszony).
+fn read_token(mut lexer : Lexer, c : char) -> TokenKind {
+    if chars::is_identifier_start(c) {
+        return identifier_or_keyword(lexer);
+    }
+    match c {
+        '0'..='9' => literals::number(lexer),
+        '"' => literals::string(lexer),
+        '\'' => literals::char_literal(lexer),
+        '#' => directive(lexer),
+        _ => operator(lexer, c),
+    }
+}
+
+// ---------- białe znaki i komentarze ----------
+
+fn skip_whitespace_and_comments(mut lexer : Lexer) -> unit {
+    while true {
+        while chars::is_whitespace(lexer.cursor.peek()) {
+            lexer.cursor.bump();
+        }
+
+        if lexer.cursor.starts_with("//") {
+            while not lexer.cursor.at_end() and lexer.cursor.peek() != '\n' {
+                lexer.cursor.bump();
+            }
+        } elif lexer.cursor.starts_with("/*") {
+            block_comment(lexer);
+        } else {
+            return;
+        }
+    }
+}
+
+// Komentarz `/* ... */`. Może być zagnieżdżony: `/* a /* b */ c */`.
+fn block_comment(mut lexer : Lexer) -> unit {
+    let start : usize = lexer.cursor.pos;
+    let mut depth : u32 = 0;
+
+    while true {
+        if lexer.cursor.eat_str("/*") {
+            depth += 1;
+        } elif lexer.cursor.eat_str("*/") {
+            depth -= 1;
+            if depth == 0 {
+                return;
+            }
+        } elif lexer.cursor.at_end() {
+            lexer.report("E0008", "this comment is never closed", "", start);
+            return;
+        } else {
+            lexer.cursor.bump();
+        }
+    }
+}
+
+// ---------- nazwy, słowa kluczowe, dyrektywy ----------
+
+fn identifier_or_keyword(mut lexer : Lexer) -> TokenKind {
+    let start : usize = lexer.cursor.pos;
+    while chars::is_identifier_continue(lexer.cursor.peek()) {
+        lexer.cursor.bump();
+    }
+    let text : str = lexer.cursor.slice_from(start);
+    // `f"..."` — napis z wartościami w `{...}`.
+    if text == "f" and lexer.cursor.peek() == '"' {
+        return literals::format_string(lexer, start);
+    }
+    token::keyword_or_ident(text)
+}
+
+// Dyrektywa `#nazwa`, np. `#included`. Jej znaczenie sprawdza dopiero parser.
+fn directive(mut lexer : Lexer) -> TokenKind {
+    let start : usize = lexer.cursor.pos;
+    lexer.cursor.bump(); // `#`
+
+    if not chars::is_identifier_start(lexer.cursor.peek()) {
+        lexer.report("E0009", "expected a directive name right after `#`", "", start);
+        return TokenKind::Invalid;
+    }
+
+    let name_start : usize = lexer.cursor.pos;
+    while chars::is_identifier_continue(lexer.cursor.peek()) {
+        lexer.cursor.bump();
+    }
+    TokenKind::Directive(lexer.cursor.slice_from(name_start))
+}
+
+// ---------- operatory i interpunkcja ----------
+
+// Najdłuższy pasujący operator: najpierw trzy znaki, potem dwa, potem jeden.
+fn operator(mut lexer : Lexer, c : char) -> TokenKind {
+    let lengths : [usize; 3] = [3, 2, 1];
+    for length in lengths {
+        let kind : TokenKind = token::operator(lexer.cursor.next_bytes(length));
+        if not is_invalid(kind) {
+            lexer.cursor.pos += length;
+            return kind;
+        }
+    }
+
+    let start : usize = lexer.cursor.pos;
+    lexer.cursor.bump();
+    let character : str = lexer.cursor.slice_from(start);
+    lexer.report("E0001", "this character is not valid here:", character, start);
+    TokenKind::Invalid
+}

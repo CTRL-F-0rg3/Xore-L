@@ -1,0 +1,109 @@
+// Kompilator xore napisany w xore (selfhost). Na razie lekser i parser.
+//
+// Użycie:
+//     xore build selfhost/main.xore
+//     selfhost/build/main tokens <pliki...>   — tokeny w formacie `xore tokens`
+//     selfhost/build/main ast <pliki...>      — drzewo składni w formacie `xore ast`
+//
+// Kompilator w Rust (crates/) zostaje: buduje ten program i służy do porównań wyników.
+
+use import std::env;
+use import std::fs;
+use import std::io;
+use crate::diagnostics;
+use crate::diagnostics::Source;
+use crate::lexer::dump;
+use crate::lexer::lexer;
+use crate::lexer::lexer::Lexer;
+use crate::parser::items;
+use crate::parser::parser;
+use crate::parser::parser::Parser;
+use crate::syntax::ast::Module;
+use crate::syntax::printer;
+use crate::lexer::token::{Token, TokenKind};
+use crate::text::format;
+use crate::text::position::{LineCol, LineTracker};
+
+// Błąd odczytu pliku kończy program komunikatem `error: ...` i kodem 1.
+fn main() -> i32 ! str {
+    if env::arg_count() < 2 {
+        print_usage();
+        return 1;
+    }
+    let command : str = env::arg(1);
+    match command {
+        "tokens" => print_tokens()?,
+        "ast" => print_ast()?,
+        _ => {
+            diagnostics::report_general_error("unknown command");
+            print_usage();
+            1
+        }
+    }
+}
+
+fn print_usage() -> unit {
+    print("usage:");
+    print("  main tokens <files...>   print the tokens of each file");
+    print("  main ast <files...>      print the syntax tree of each file");
+}
+
+// `tokens <pliki...>`: tokeny każdego pliku, po jednym w linii.
+fn print_tokens() -> i32 ! str {
+    let mut failed : bool = false;
+    for index in 2..env::arg_count() {
+        let path : str = env::arg(index);
+        let text : str = fs::read_file(path)?;
+        if not print_file_tokens(Source { name: path, text }) {
+            failed = true;
+        }
+    }
+    if failed { 1 } else { 0 }
+}
+
+// Zwraca `false`, gdy w pliku były błędy.
+fn print_file_tokens(source : Source) -> bool {
+    let mut lexer : Lexer = Lexer::new(source);
+    let mut lines : LineTracker = LineTracker::new(source.text);
+
+    while true {
+        let token : Token = lexer.next_token();
+        let at : LineCol = lines.advance_to(token.start);
+        format::write_right_aligned(at.line as u64, 5);
+        io::write_char(':');
+        format::write_left_aligned(at.col as u64, 4);
+        io::write_char(' ');
+        dump::write_token(token.kind, source.text[token.start..token.end]);
+        io::write_char('\n');
+
+        match token.kind {
+            TokenKind::Eof => break,
+            _ => {}
+        }
+    }
+    lexer.error_count == 0
+}
+
+// `ast <pliki...>`: drzewo składni każdego pliku (błędy na stderr).
+fn print_ast() -> i32 ! str {
+    let mut failed : bool = false;
+    for index in 2..env::arg_count() {
+        let path : str = env::arg(index);
+        let text : str = fs::read_file(path)?;
+        if not print_file_ast(Source { name: path, text }) {
+            failed = true;
+        }
+    }
+    if failed { 1 } else { 0 }
+}
+
+// Zwraca `false`, gdy w pliku były błędy.
+fn print_file_ast(source : Source) -> bool {
+    let mut file_lexer : Lexer = Lexer::new(source);
+    let tokens : [Token] = lexer::tokenize(file_lexer);
+    let mut file_parser : Parser = parser::new(source, tokens);
+    let module : Module = items::parse_module(file_parser);
+    printer::write_module(file_parser.ast, module);
+    let parse_errors : usize = parser::print_errors(file_parser);
+    file_lexer.error_count == 0 and parse_errors == 0
+}
