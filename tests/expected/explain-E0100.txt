@@ -1,0 +1,21 @@
+$ xore explain E0100
+--- exit: 0
+--- stdout
+E0100: unexpected token
+
+The parser found a token that cannot appear at this point in the program.
+
+Erroneous code
+    let x : i32 = (1 + 2;      // expected `)`, found `;`
+
+Why this happens
+    Every construct in xore has a fixed shape. When the next token does not
+    fit the shape the parser expects, it reports what it was looking for.
+    The real mistake is often just before the reported position.
+
+How to fix
+    let x : i32 = (1 + 2);
+
+See also
+    E0101 (missing semicolon), E0105 (unclosed delimiter)
+--- stderr

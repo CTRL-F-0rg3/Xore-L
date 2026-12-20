@@ -1,0 +1,26 @@
+$ xore explain E0311
+--- exit: 0
+--- stdout
+E0311: error used in a function that cannot fail
+
+`?` or `fail` is used in a function without an error type, or with a
+different error type.
+
+Erroneous code
+    fn half(x : i32) -> i32 {
+        fail "negative";
+    }
+
+Why this happens
+    Only functions declared with `-> Type ! Error` can fail, and `?` can
+    only pass on an error of the same type.
+
+How to fix
+    fn half(x : i32) -> i32 ! str {
+        if x < 0 { fail "negative"; }
+        x / 2
+    }
+
+See also
+    E0310 (unhandled error)
+--- stderr

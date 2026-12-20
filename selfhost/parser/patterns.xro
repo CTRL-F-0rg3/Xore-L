@@ -1,5 +1,5 @@
 // Wzorce: `_`, `x`, `0`, `1..=9`, `(a, b)`, `Shape::Circle(r)`, `Point { x, .. }`, `a | b`.
-// Odpowiednik crates/xore_parser/src/patterns.rs.
+// Odpowiednik bootstrap/rust/crates/xore_parser/src/patterns.rs.
 
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::expressions;

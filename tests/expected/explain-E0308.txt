@@ -1,0 +1,22 @@
+$ xore explain E0308
+--- exit: 0
+--- stdout
+E0308: no such method
+
+A type has no method with this name.
+
+Erroneous code
+    let n : i64 = p.length();
+
+Why this happens
+    Methods are functions defined in an `impl` block of the type and taking
+    `self` as the first parameter.
+
+How to fix
+    impl Point {
+        fn length(self) -> f64 = core::math::sqrt(self.x * self.x + self.y * self.y);
+    }
+
+See also
+    E0307 (no such field)
+--- stderr

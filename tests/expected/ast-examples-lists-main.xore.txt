@@ -1,0 +1,9 @@
+$ xore ast examples/lists/main.xore
+--- exit: 0
+--- stdout
+(enum Tree (Leaf i64) (Node [Tree]))
+(fn sum (tree : Tree) -> i64 { (match tree (Tree::Leaf(value) => value) (Tree::Node(children) => { (let mut total : i64 0); (for child children { (+= total (call sum child)); }); total })) })
+(fn squares (count : i64) -> [i64] { (let mut result : [i64] []); (for i (.. 0 count) { (.push result (* i i)); }); result })
+(fn find (values : [i64], wanted : i64) -> i64? { (for i (.. 0 (.len values)) { (if ((== (index values i) wanted) { (return (call some (as i i64))); })) }); none })
+(fn main () -> unit { (let mut values : [i64] (call squares 10)); (call print (.len values)); (call print (index values 9)); (let copy : [i64] (.clone values)); (= (index values 0) 100); (call print (index values 0)); (call print (index copy 0)); (let last : i64 (?? (.pop values) (- 1))); (call print last); (call print (.len values)); (let moved : [i64] values); (call print (.len moved)); (call print (?? (call find moved 49) (- 1))); (call print (?? (call find moved 50) (- 1))); (match (call find moved 16) (some(index) => (call print index)) (none => (call print (- 1)))); (let tree : Tree (call Tree::Node [(call Tree::Leaf 1) (call Tree::Node [(call Tree::Leaf 2) (call Tree::Leaf 3)]) (call Tree::Leaf 4)])); (call print (call sum tree)); (let name : str "Ala"); (let age : i32 30); (let ratio : f64 1.5); (call print (f name " ma " age " lat, " ratio ", " (> age 18) ", {ok}")); })
+--- stderr

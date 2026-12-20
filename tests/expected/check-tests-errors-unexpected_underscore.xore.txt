@@ -1,0 +1,15 @@
+$ xore check tests/errors/unexpected_underscore.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0100]: unexpected token
+--> tests/errors/unexpected_underscore.xore:5:9
+    |
+  4>         1 => 5
+  5>         _ => 6,
+    |         ^ expected `,` between match arms, found `_`
+  6>     };
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error: could not compile `unexpected_underscore` due to 1 previous error

@@ -1,0 +1,26 @@
+$ xore explain E0102
+--- exit: 0
+--- stdout
+E0102: missing return type
+
+A function has no return type after its parameters.
+
+Erroneous code
+    fn log(message : str) {
+        print(message);
+    }
+
+Why this happens
+    xore never guesses types: every function states what it returns after
+    `->`. A function that returns nothing returns `unit`. A function that
+    can fail adds its error type after `!`.
+
+How to fix
+    fn log(message : str) -> unit {
+        print(message);
+    }
+    fn port(text : str) -> u16 ! str = text.parse<u16>()?;
+
+See also
+    E0103 (missing parameter type)
+--- stderr

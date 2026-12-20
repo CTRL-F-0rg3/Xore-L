@@ -1,0 +1,26 @@
+$ xore explain E0203
+--- exit: 0
+--- stdout
+E0203: cannot find name
+
+A name is used that is not defined in this scope.
+
+Erroneous code
+    fn main() -> unit {
+        print(cuont);
+    }
+
+Why this happens
+    A name must be defined before it can be used: as a local variable, a
+    parameter, an item of the module, or imported with `use`. Items of other
+    modules need `use` or a path such as `io::write_str`.
+
+How to fix
+    fn main() -> unit {
+        let count : i32 = 1;
+        print(count);
+    }
+
+See also
+    E0200 (module not found), E0205 (item is private)
+--- stderr

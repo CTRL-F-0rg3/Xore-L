@@ -1,0 +1,13 @@
+// Test: `<`, `<=`, `>`, `>=` dla napisów — bajt po bajcie, krótszy początek jest mniejszy.
+fn main() -> unit {
+    let words : [str] = ["", "a", "ab", "abc", "abd", "b", "B", "ż"];
+    for left in words {
+        let mut line : str = f"[{left}]";
+        for right in words {
+            let sign : str = if left < right { "<" } elif left > right { ">" } else { "=" };
+            line = f"{line} {sign}";
+        }
+        print(line);
+    }
+    print(f"{"abc" <= "abc"} {"abc" >= "abd"} {"x" < "xy"}");
+}

@@ -1,0 +1,227 @@
+$ xore tokens selfhost/tests/errors/lexer.xore
+--- exit: 1
+--- stdout
+    1:1    fn
+    1:4    main
+    1:8    (
+    1:9    )
+    1:11   ->
+    1:14   i32
+    1:18   {
+    2:5    let
+    2:9    a
+    2:11   :
+    2:13   i32
+    2:17   =
+    2:21   ;
+    3:5    let
+    3:9    b
+    3:11   :
+    3:13   i32
+    3:17   =
+    3:24   ;
+    4:5    let
+    4:9    c
+    4:11   :
+    4:13   i32
+    4:17   =
+    4:24   ;
+    5:5    let
+    5:9    d
+    5:11   :
+    5:13   f64
+    5:17   =
+    5:23   ;
+    6:5    let
+    6:9    e
+    6:11   :
+    6:13   str
+    6:17   =
+    6:19   "abc"
+    6:26   ;
+    7:5    let
+    7:9    f
+    7:11   :
+    7:13   str
+    7:17   =
+    7:19   "zz}"
+    7:27   ;
+    8:5    let
+    8:9    g
+    8:11   :
+    8:13   str
+    8:17   =
+    8:19   ""
+    8:31   ;
+    9:5    let
+    9:9    h
+    9:11   :
+    9:13   str
+    9:17   =
+    9:19   "12"
+    9:25   ;
+   10:5    let
+   10:9    i
+   10:11   :
+   10:13   char
+   10:18   =
+   10:22   ;
+   11:5    let
+   11:9    j
+   11:11   :
+   11:13   char
+   11:18   =
+   11:24   ;
+   12:5    let
+   12:9    k
+   12:11   :
+   12:13   char
+   12:18   =
+   13:5    let
+   13:9    l
+   13:11   :
+   13:13   str
+   13:17   =
+   13:19   "x    let m : i32 = 5 @ 3;\n    let n : str = "
+   15:20   unterminated
+   16:1    }
+   17:1    eof
+--- stderr
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:2:19
+    |
+  1> fn main() -> i32 {
+  2>     let a : i32 = 0x;
+    |                   ^^ expected digits after `0x`
+  3>     let b : i32 = 0b102;
+    |
+= help: for example: 0xFF
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:3:19
+    |
+  2>     let a : i32 = 0x;
+  3>     let b : i32 = 0b102;
+    |                   ^^^^^ `2` is not a valid digit in base 2
+  4>     let c : i32 = 12abc;
+    |
+= note: numbers starting with `0b` use base 2
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:4:19
+    |
+  3>     let b : i32 = 0b102;
+  4>     let c : i32 = 12abc;
+    |                   ^^^^^ unexpected `abc` after the number
+  5>     let d : f64 = 1.5e;
+    |
+= note: xore has no number suffixes: the type comes from the annotation
+= help: write the type explicitly: let x : abc = 12;
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:5:19
+    |
+  4>     let c : i32 = 12abc;
+  5>     let d : f64 = 1.5e;
+    |                   ^^^^ unexpected `e` after the number
+  6>     let e : str = "abc\q";
+    |
+= note: xore has no number suffixes: the type comes from the annotation
+= help: write the type explicitly: let x : e = 1.5;
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:6:23
+    |
+  5>     let d : f64 = 1.5e;
+  6>     let e : str = "abc\q";
+    |                       ^^ unknown escape sequence `\q`
+  7>     let f : str = "\u{zz}";
+    |
+= note: valid escapes: \n \t \r \0 \\ \" \' \{ \} \u{...}
+= help: for a literal backslash, double it: \\q
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:7:20
+    |
+  6>     let e : str = "abc\q";
+  7>     let f : str = "\u{zz}";
+    |                    ^^^ expected `}` to close `\u{...}`
+  8>     let g : str = "\u{110000}";
+    |
+= note: the code point must be hexadecimal, e.g. `\u{1F600}`
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:8:20
+    |
+  7>     let f : str = "\u{zz}";
+  8>     let g : str = "\u{110000}";
+    |                    ^^^^^^^^^^ `110000` is not a valid Unicode code point
+  9>     let h : str = "\u12";
+    |
+= note: code points go from 0 to 10FFFF, without D800-DFFF
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:9:20
+    |
+  8>     let g : str = "\u{110000}";
+  9>     let h : str = "\u12";
+    |                    ^^ expected `{` after `\u`
+ 10>     let i : char = '';
+    |
+= help: write the code point in braces: \u{1F600}
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0004]: invalid character literal
+--> selfhost/tests/errors/lexer.xore:10:20
+    |
+  9>     let h : str = "\u12";
+ 10>     let i : char = '';
+    |                    ^^ empty character literal
+ 11>     let j : char = 'ab';
+    |
+= help: a character literal holds exactly one character, e.g. `'a'`
+= docs: run xore explain E0004 for a detailed explanation
+
+error[E0004]: invalid character literal
+--> selfhost/tests/errors/lexer.xore:11:20
+    |
+ 10>     let i : char = '';
+ 11>     let j : char = 'ab';
+    |                    ^^^^ a character literal holds exactly one character
+ 12>     let k : char = 'a;
+    |
+= help: for text, use a string: "ab"
+= docs: run xore explain E0004 for a detailed explanation
+
+error[E0003]: unterminated character literal
+--> selfhost/tests/errors/lexer.xore:12:20
+    |
+ 11>     let j : char = 'ab';
+ 12>     let k : char = 'a;
+    |                    ^ this character literal is never closed
+ 13>     let l : str = "x\
+    |
+= help: add a closing `'` after the character
+= docs: run xore explain E0003 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:13:21
+    |
+ 12>     let k : char = 'a;
+ 13>     let l : str = "x\
+    |                     ^ unknown escape sequence `\
+`
+ 14>     let m : i32 = 5 @ 3;
+    |
+= note: valid escapes: \n \t \r \0 \\ \" \' \{ \} \u{...}
+= help: for a literal backslash, double it: \\
+
+= docs: run xore explain E0005 for a detailed explanation
+

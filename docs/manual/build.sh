@@ -7,6 +7,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-cargo build --release --quiet
+# Przykłady sprawdza główny kompilator (selfhost); bez niego zbuduje go ./bootstrap.sh.
+[ -x selfhost/build/xore ] || ./bootstrap.sh --quick
 python3 docs/manual/check_examples.py docs/manual/manual.md
 python3 docs/manual/render.py docs/manual/manual.md docs/xore-manual.pdf

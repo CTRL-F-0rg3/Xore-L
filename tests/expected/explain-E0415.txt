@@ -1,0 +1,26 @@
+$ xore explain E0415
+--- exit: 0
+--- stdout
+E0415: value changed while borrowed
+
+A list is changed while a loop or `match` reads it, or through a borrowed
+parameter.
+
+Erroneous code
+    for item in items {
+        items.push(item);
+    }
+
+Why this happens
+    `for` and `match` read the elements of the list in place. Changing the
+    list at the same time could free the memory they are reading.
+
+How to fix
+    let mut more : [i32] = [];
+    for item in items {
+        more.push(item);
+    }
+
+See also
+    E0413 (use of a moved value)
+--- stderr

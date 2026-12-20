@@ -1,0 +1,21 @@
+$ xore explain E0306
+--- exit: 0
+--- stdout
+E0306: wrong number of arguments
+
+A function is called with too many or too few arguments.
+
+Erroneous code
+    fn add(a : i32, b : i32) -> i32 = a + b;
+    let x : i32 = add(1);
+
+Why this happens
+    Every parameter without a default value needs an argument. Parameters
+    with defaults (`b : i32 = 0`) may be left out.
+
+How to fix
+    let x : i32 = add(1, 2);
+
+See also
+    E0311 (error used in a function that cannot fail)
+--- stderr

@@ -1,0 +1,22 @@
+$ xore explain E0106
+--- exit: 0
+--- stdout
+E0106: unknown directive
+
+A `#` directive has a name the compiler does not know.
+
+Erroneous code
+    #include <"math.xrh">;      // the directive is called `#included`
+
+Why this happens
+    xore currently has one directive: `#included`, which includes header
+    files (`.xrh`). It takes a single file in angle brackets or a list in
+    braces.
+
+How to fix
+    #included <"math.xrh">;
+    #included { "math.xrh", "strings.xrh" };
+
+See also
+    E0009 (invalid directive)
+--- stderr

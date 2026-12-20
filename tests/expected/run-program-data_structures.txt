@@ -1,0 +1,13 @@
+apple: 2 tags, first red
+found pear for 2.25
+plum missing
+area 10.0
+fib 6765
+the -> article
+xore -> language
+code -> word
+grid sum 132
+11 Hello xore
+2.25 9.0
+popped pear, left 1
+--- exit: 0

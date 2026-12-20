@@ -1,0 +1,9 @@
+$ xore build examples/hello/main.xore --target foo-bar-baz --emit ll --out-dir OUT/bad
+--- exit: 1
+--- stdout
+--- stderr
+error[E0501]: code generation failed
+= note: unknown target `foo-bar-baz`: No available targets are compatible with triple "foo-bar-baz"
+= docs: run xore explain E0501 for a detailed explanation
+
+error: could not compile `main` due to 1 previous error

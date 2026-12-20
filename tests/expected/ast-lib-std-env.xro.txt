@@ -1,0 +1,13 @@
+$ xore ast lib/std/env.xro
+--- exit: 0
+--- stdout
+(fn extern xore_argument_count () -> usize ;)
+(fn extern xore_argument (index : usize) -> str ;)
+(fn extern getenv (name : usize) -> usize ;)
+(fn extern free (pointer : usize) -> unit ;)
+(fn extern xore_c_string (text : str, length : usize) -> usize ;)
+(fn extern xore_pointer_text (pointer : usize) -> str ;)
+(fn public arg_count () -> usize { (call xore_argument_count) })
+(fn public arg (index : usize) -> str { (if ((>= index (call xore_argument_count)) { (return ""); })); (call xore_argument index) })
+(fn public var (name : str) -> str? { (let c_name : usize (call xore_c_string name (.len name))); (let value : usize (call getenv c_name)); (call free c_name); (if ((== value 0) { (return none); })); (call some (call xore_pointer_text value)) })
+--- stderr

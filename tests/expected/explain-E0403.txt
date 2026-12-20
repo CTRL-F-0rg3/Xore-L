@@ -1,0 +1,26 @@
+$ xore explain E0403
+--- exit: 0
+--- stdout
+E0403: statement outside a function
+
+A statement such as `let` or a function call appears at the top level of a
+file.
+
+Erroneous code
+    let x : i32 = 1;
+    fn main() -> unit {}
+
+Why this happens
+    Code runs only inside functions, starting from `main`. At the top level
+    of a file only items are allowed: functions, structs, `impl`, `const`,
+    `use`, `#included`.
+
+How to fix
+    const X : i32 = 1;
+    fn main() -> unit {
+        let x : i32 = 1;
+    }
+
+See also
+    E0407 (missing `main` function)
+--- stderr

@@ -8,7 +8,7 @@
 // - typy wyliczeniowe C (LLVMIntPredicate, LLVMLinkage...) i LLVMBool to `i32`.
 //
 // Lista funkcji powstała z nagłówków /usr/include/llvm-c (LLVM 23) dla funkcji, których używa
-// generator kodu w Rust (crates/xore_codegen). Biblioteka łączy się z `-lLLVM` (lib.link).
+// generator kodu w Rust (bootstrap/rust/crates/xore_codegen). Biblioteka łączy się z `-lLLVM` (lib.link).
 
 // ---------- pomocnicze ----------
 

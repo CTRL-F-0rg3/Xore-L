@@ -1,4 +1,4 @@
-// Pliki źródłowe: tekst, nazwa i początki linii. Odpowiednik crates/xore_span/src/source.rs.
+// Pliki źródłowe: tekst, nazwa i początki linii. Odpowiednik bootstrap/rust/crates/xore_span/src/source.rs.
 //
 // Pozycje w kodzie to bajty od początku pliku. Linię i kolumnę (od 1) liczymy dopiero przy
 // wypisywaniu błędu. Kolumna liczy znaki, a nie bajty: w `żółw x` nazwa `x` jest w kolumnie 6.

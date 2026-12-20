@@ -1,0 +1,24 @@
+$ xore explain E0404
+--- exit: 0
+--- stdout
+E0404: non-exhaustive match
+
+A `match` does not cover every possible value.
+
+Erroneous code
+    let name : str = match n {
+        0 => "zero",
+        1 => "one",
+    };
+
+Why this happens
+    A `match` must produce a value for every input. Add a last arm with `_`
+    (or a variable name) that catches all remaining values.
+
+How to fix
+    let name : str = match n {
+        0 => "zero",
+        1 => "one",
+        _ => "many",
+    };
+--- stderr

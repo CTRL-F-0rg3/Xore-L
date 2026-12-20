@@ -1,19 +1,29 @@
-# selfhost: kompilator xore napisany w xore
+# selfhost: kompilator `xore`, napisany w xore
 
-Drugi kompilator, pisany równolegle z kompilatorem w Rust (`crates/`). Kompilatora w Rust
-nie usuwamy. To on (stage0) buduje ten program. Służy też jako wzór: każdy etap w xore
-musi dawać dokładnie te same wyniki co odpowiadający mu kod w Rust.
+To jest główny kompilator xore — ten, który instaluje `./install.sh` jako `xore`.
+Kompiluje sam siebie; pierwszą wersję robi clang z ziarna (`bootstrap/seed/xore.xrb`,
+`./bootstrap.sh`). Archiwalna pierwsza wersja kompilatora, w Rust (`bootstrap/rust/`), daje te
+same wyniki bajt w bajt (komunikaty, `.ll`, `.o`, programy, `.elf`, `.bin`, `.xrb`, `.xrh`) —
+zapisane w `tests/expected/` sprawdza `tests/run.sh`.
 
-Selfhost jest kompletnym kompilatorem: `build` i `run` robią to samo co `xore build`
-i `xore run` (program, `.elf`, `.bin`, `.ll`, `.s`, `.o`, `.xrb`, `--lib`), a wszystkie
-powstałe pliki są bajt w bajt takie same jak z kompilatora w Rust. Selfhost kompiluje też
-sam siebie: stage1 (zbudowany przez Rust), stage2 i stage3 to ten sam plik.
+Wszystkie polecenia `xore`: `build`, `run`, `check`, `explain`, `tokens`, `ast`, `modules`,
+`--version`, `help` (i dodatkowo `analyze`). Stage1 (zbudowany przez ziarno) i stage2
+(zbudowany przez stage1) to ten sam plik.
 
 ## Budowanie i uruchamianie
 
 ```sh
-cargo build --release
-cd selfhost && ../target/release/xore build main.xore
+./bootstrap.sh                        # ziarno → stage1 → stage2 = stage1 → selfhost/build/xore
+selfhost/build/xore build selfhost/main.xore   # nowa wersja po zmianach, budowana sobą
+tests/run.sh                          # testy: wyniki porównane z tests/expected/
+./bootstrap.sh --update-seed          # nowe ziarno
+```
+
+Polecenia (te same co `xore`; `selfhost/build/main` to wersja zbudowana przez archiwalny
+kompilator w Rust, której używają `compare.sh` i `cargo test` w `bootstrap/rust`):
+
+```sh
+cd selfhost
 ./build/main tokens plik.xore         # tokeny, ten sam format co `xore tokens`
 ./build/main ast plik.xore            # drzewo składni, ten sam format co `xore ast`
 ./build/main check plik.xore          # tylko lekser i parser
@@ -23,13 +33,13 @@ cd selfhost && ../target/release/xore build main.xore
 ./build/main build k.xore --emit elf,bin --linker-script linker.ld
 ./build/main run app/main.xore -- a b # buduje i uruchamia, jak `xore run`
 ./build/main build --help             # wszystkie opcje
+./build/main explain E0101            # pełne wyjaśnienie błędu
 ```
 
-Zainstalowany przez `./install.sh --selfhost` jest dostępny jako `xore-selfhost`
-(`xore-selfhost build main.xore`). Biblioteki `core`/`std` znajduje tak jak `xore`:
-`$XORE_LIB`, `<katalog programu>/../lib` albo `<katalog programu>/../../lib`.
+Biblioteki `core`/`std` znajduje w `$XORE_LIB`, `<katalog programu>/../lib` (instalacja)
+albo `<katalog programu>/../../lib` (`selfhost/build/xore` w repozytorium).
 
-Selfhost buduje sam siebie (stage2) — wynik jest identyczny z programem z Rust:
+Selfhost buduje sam siebie:
 
 ```sh
 cd selfhost
@@ -37,7 +47,9 @@ cd selfhost
 cmp build/main /tmp/stage2/main       # bez różnic
 ```
 
-Porównanie z kompilatorem w Rust na wszystkich plikach `.xro`/`.xore`/`.xrh` w repozytorium:
+Porównanie z archiwalnym kompilatorem w Rust (`bootstrap/rust`, potrzebny cargo) na wszystkich
+plikach `.xro`/`.xore`/`.xrh` w repozytorium. Archiwum jest zamrożone, więc różnice na plikach
+z nowszymi funkcjami (np. `tests/programs/format_nesting.xore`) są oczekiwane:
 
 ```sh
 selfhost/compare.sh tokens            # lekser
@@ -57,7 +69,7 @@ Programy z błędami analizy: `tests/sema/` (nazwy, typy, wywołania, sterowanie
 elementy, `main`, moduły i nagłówki) — razem ponad 120 błędów E02xx–E04xx.
 Kolory też są takie same, co można sprawdzić przez `script -qc "..." /dev/null`.
 
-Te same testy działają w `cargo test`: `selfhost_matches_rust_front_end` (lekser, parser,
+Te same testy działają w `cargo test` (w `bootstrap/rust`): `selfhost_matches_rust_front_end` (lekser, parser,
 loader, sema) i `selfhost_builds_the_same_files_as_rust` (przykłady, jądro Limine, `--lib`,
 błędy i kompilacja samego siebie).
 
@@ -65,11 +77,11 @@ błędy i kompilacja samego siebie).
 
 | plik                    | co robi                                          | odpowiednik w Rust              |
 |-------------------------|--------------------------------------------------|---------------------------------|
-| `main.xore`             | wiersz poleceń (`tokens`, `ast`, `check`, `modules`, `analyze`, `build`, `run`) | `crates/xore/src/main.rs` |
-| `driver/options.xro`    | opcje `build`/`run` (`--emit`, `-o`, `--target`...) | `crates/xore/src/options.rs` |
-| `driver/build.xro`      | przebieg budowania, artefakty, komunikaty        | `crates/xore/src/build.rs`      |
-| `driver/header.xro`     | nagłówek `.xrh` dla `--lib`                      | `crates/xore/src/header.rs`     |
-| `driver/link.xro`       | linkowanie: `cc` (program), `ld.lld` (`.elf`)    | `crates/xore_link/src/lib.rs`   |
+| `main.xore`             | wiersz poleceń (`tokens`, `ast`, `check`, `modules`, `analyze`, `build`, `run`) | `bootstrap/rust/crates/xore/src/main.rs` |
+| `driver/options.xro`    | opcje `build`/`run` (`--emit`, `-o`, `--target`...) | `bootstrap/rust/crates/xore/src/options.rs` |
+| `driver/build.xro`      | przebieg budowania, artefakty, komunikaty        | `bootstrap/rust/crates/xore/src/build.rs`      |
+| `driver/header.xro`     | nagłówek `.xrh` dla `--lib`                      | `bootstrap/rust/crates/xore/src/header.rs`     |
+| `driver/link.xro`       | linkowanie: `cc` (program), `ld.lld` (`.elf`)    | `bootstrap/rust/crates/xore_link/src/lib.rs`   |
 | `driver/elf2bin.xro`    | `.elf` → `.bin` (surowy obraz pamięci)           | `xore_link/src/elf2bin.rs`      |
 | `codegen/compile.xro`   | generowanie, zapis `.xrb`, łączenie modułów      | `xore_codegen/src/lib.rs`       |
 | `codegen/target.xro`    | platforma docelowa, optymalizacja, zapis plików  | `xore_codegen/src/target.rs`    |
@@ -80,7 +92,7 @@ błędy i kompilacja samego siebie).
 | `codegen/glue.xro`      | zwalnianie, kopiowanie, porównywanie wartości    | `xore_codegen/src/glue.rs`      |
 | `codegen/types.xro`     | typy xore w LLVM                                 | `xore_codegen/src/types.rs`     |
 | `codegen/llvm.xro`      | cienka warstwa nad LLVM C API (`lib/llvm_c`)     | `llvm-sys`                      |
-| `loader/loader.xro`     | wczytywanie modułów, bibliotek i nagłówków       | `crates/xore_loader`            |
+| `loader/loader.xro`     | wczytywanie modułów, bibliotek i nagłówków       | `bootstrap/rust/crates/xore_loader`            |
 | `sema/types.xro`        | typy (tabela, `TypeId` = indeks), nazwy typów    | `xore_sema/src/types.rs`        |
 | `sema/hir.xro`          | HIR: węzły w listach (`a.hir`), funkcje, ciała   | `xore_sema/src/hir.rs`          |
 | `sema/analyzer.xro`     | stan analizy, moduły, ścieżki, typy, podpowiedzi | `xore_sema/src/analyzer.rs`     |
@@ -93,6 +105,8 @@ błędy i kompilacja samego siebie).
 | `text/path.xro`         | ścieżki plików (`join`, `parent`, `file_stem`...) | `std::path::Path`              |
 | `diagnostics/diagnostic.xro` | błąd: kod, miejsca, notatki, podpowiedzi    | `xore_diagnostics/src/diagnostic.rs` |
 | `diagnostics/codes.xro` | tytuły kodów błędów (E0001...)                   | `xore_diagnostics/src/codes.rs` |
+| `diagnostics/explanations.xro` | teksty dla `xore explain`                 | `xore_diagnostics/src/codes.rs` |
+| `diagnostics/explain.xro` | wyświetlanie wyjaśnienia (`explain`)           | `xore_diagnostics/src/explain.rs` |
 | `diagnostics/source.xro`| plik źródłowy, linie i kolumny                   | `xore_span/src/source.rs`       |
 | `diagnostics/render.xro`| wypisywanie błędu z fragmentem kodu i `^^^`      | `xore_diagnostics/src/render.rs`|
 | `diagnostics/highlight.xro` | kolorowanie kodu w komunikatach              | `xore_diagnostics/src/highlight.rs` |
@@ -104,7 +118,7 @@ błędy i kompilacja samego siebie).
 | `lexer/literals.xro`    | liczby, napisy, znaki                            | `xore_lexer/src/literals.rs`    |
 | `lexer/escapes.xro`     | sekwencje ucieczki (`\n`, `\u{...}`)             | część `literals.rs`             |
 | `lexer/dump.xro`        | wypisywanie tokenów dla `tokens`                 | `xore_lexer::dump`              |
-| `syntax/ast.xro`        | drzewo składni (węzły w listach, numery dzieci)  | `crates/xore_ast`               |
+| `syntax/ast.xro`        | drzewo składni (węzły w listach, numery dzieci)  | `bootstrap/rust/crates/xore_ast`               |
 | `syntax/printer.xro`    | wypisywanie drzewa dla `ast`                     | `xore_ast/src/print.rs`         |
 | `parser/parser.xro`     | rdzeń: tokeny, błędy, odzyskiwanie, próby        | `xore_parser/src/parser.rs`     |
 | `parser/items.xro`      | plik, `use`, `#included`, struktury, `impl`...   | `xore_parser/src/items.rs`      |

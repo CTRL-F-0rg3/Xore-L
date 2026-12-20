@@ -1,0 +1,26 @@
+$ xore explain E0312
+--- exit: 0
+--- stdout
+E0312: header does not match definition
+
+A function is declared in a header (`.xrh`) with a different signature than
+its definition.
+
+Erroneous code
+    // math.xrh
+    public fn add(a : i32, b : i32) -> i32;
+    // math.xro
+    public fn add(a : i64, b : i64) -> i64 = a + b;
+
+Why this happens
+    Code that includes the header is compiled against the declaration. If
+    the definition differs, the program would call the function with the
+    wrong types.
+
+How to fix
+    // math.xrh
+    public fn add(a : i64, b : i64) -> i64;
+
+See also
+    E0202 (header file not found)
+--- stderr

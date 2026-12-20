@@ -1,0 +1,25 @@
+$ xore explain E0414
+--- exit: 0
+--- stdout
+E0414: cannot move this value
+
+A value is moved out of a place that does not own it alone.
+
+Erroneous code
+    fn first(items : [[i32]]) -> [i32] {
+        items[0]    // the element belongs to `items`
+    }
+
+Why this happens
+    Only a variable that owns a value can give it away. A borrowed
+    parameter, a field or an element of a list still belong to someone else,
+    so moving them would leave a hole there.
+
+How to fix
+    fn first(items : [[i32]]) -> [i32] {
+        items[0].clone()
+    }
+
+See also
+    E0413 (use of a moved value)
+--- stderr

@@ -1,0 +1,11 @@
+$ xore build examples/features/main.xore --emit ll -O0 --out-dir OUT/features-O0
+--- exit: 0
+--- stdout
+   Compiling main
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling main (x86_64-pc-linux-gnu)
+     Created OUT/features-O0/main.ll
+    Finished
+--- stderr

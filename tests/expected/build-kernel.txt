@@ -1,0 +1,9 @@
+$ xore build kernel/main.xore --emit elf --linker-script kernel/linker.ld --out-dir OUT/kernel
+--- exit: 0
+--- stdout
+   Compiling main
+   Compiling main::screen
+   Compiling main (x86_64-pc-linux-gnu)
+     Created OUT/kernel/main.elf
+    Finished
+--- stderr

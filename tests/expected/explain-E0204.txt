@@ -1,0 +1,19 @@
+$ xore explain E0204
+--- exit: 0
+--- stdout
+E0204: duplicate definition
+
+The same name is defined twice in one module.
+
+Erroneous code
+    fn area() -> f64 = 1.0;
+    fn area() -> f64 = 2.0;
+
+Why this happens
+    Every item of a module has a unique name; otherwise it would be unclear
+    which one a use of the name refers to.
+
+How to fix
+    fn area() -> f64 = 1.0;
+    fn area_of_square() -> f64 = 2.0;
+--- stderr

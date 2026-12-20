@@ -1,4 +1,4 @@
-// Funkcje. Odpowiednik crates/xore_parser/src/functions.rs.
+// Funkcje. Odpowiednik bootstrap/rust/crates/xore_parser/src/functions.rs.
 //
 //     [modyfikatory] fn nazwa[<T>](parametry)[(parametry)...]
 //         [if (...) { ... } else if (...) { ... }]     guardy

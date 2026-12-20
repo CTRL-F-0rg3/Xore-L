@@ -1,0 +1,23 @@
+$ xore explain E0002
+--- exit: 0
+--- stdout
+E0002: unterminated string
+
+A string literal was opened with `"` but the file ended before the closing
+`"`.
+
+Erroneous code
+    let name : str = "xore;
+
+Why this happens
+    A string lasts until the next `"` that is not preceded by `\`, even
+    across lines. When the closing quote is missing, the rest of the file
+    becomes part of the string.
+
+How to fix
+    let name : str = "xore";
+    let quote : str = "she said \"hi\"";   // escape quotes inside a string
+
+See also
+    E0003 (unterminated character literal), E0005 (invalid escape sequence)
+--- stderr

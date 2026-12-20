@@ -1,0 +1,9 @@
+$ xore build tests/library/mathx.xro --lib --out-dir OUT/library
+--- exit: 0
+--- stdout
+   Compiling mathx
+   Compiling mathx (x86_64-pc-linux-gnu)
+     Created OUT/library/mathx/lib.xrb
+     Created OUT/library/mathx/lib.xrh
+    Finished
+--- stderr

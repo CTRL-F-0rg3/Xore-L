@@ -1,5 +1,5 @@
 // Funkcje pomocnicze dla złożonych wartości: zwalnianie, kopiowanie i porównanie.
-// Odpowiednik crates/xore_codegen/src/glue.rs.
+// Odpowiednik bootstrap/rust/crates/xore_codegen/src/glue.rs.
 //
 // Dla każdego typu, który ma właściciela (`types::is_owned`), tworzymy w razie potrzeby:
 //

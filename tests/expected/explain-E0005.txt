@@ -1,0 +1,24 @@
+$ xore explain E0005
+--- exit: 0
+--- stdout
+E0005: invalid escape sequence
+
+A backslash in a string or character literal starts an escape sequence, and
+this one is not recognized.
+
+Erroneous code
+    let path : str = "C:\data";     // `\d` is not an escape sequence
+
+Why this happens
+    xore recognizes these escapes: `\n` (new line), `\t` (tab), `\r`, `\0`,
+    `\\`, `\"`, `\'`, `\{`, `\}` and `\u{...}` with a hexadecimal Unicode
+    code point (at most 10FFFF). Any other character after a backslash is an
+    error, so typos are never silently accepted.
+
+How to fix
+    let path : str = "C:\\data";    // double the backslash
+    let smile : str = "\u{1F600}";
+
+See also
+    E0002 (unterminated string)
+--- stderr

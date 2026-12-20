@@ -1,4 +1,4 @@
-// Wypisywanie tokenów w formacie `xore tokens` (zobacz `dump` w crates/xore_lexer/src/token.rs):
+// Wypisywanie tokenów w formacie `xore tokens` (zobacz `dump` w bootstrap/rust/crates/xore_lexer/src/token.rs):
 //
 //     linia:kolumna token
 //

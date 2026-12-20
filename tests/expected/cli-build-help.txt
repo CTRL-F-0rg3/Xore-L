@@ -1,0 +1,24 @@
+$ xore build --help
+--- exit: 1
+--- stdout
+usage: xore build <main.xore> [options]
+       xore run <main.xore> [options] [-- program arguments]
+
+options:
+  --emit <kinds>      what to produce, comma separated (default: exe)
+                        exe   native executable for the operating system
+                        elf   static ELF without an operating system (no std)
+                        bin   raw binary image made from the ELF
+                        xrb   whole program as LLVM bitcode
+                        ll    LLVM IR as text
+                        asm   assembly
+                        obj   object file
+  -o <path>           output path (when one executable is produced)
+  --out-dir <dir>     where to put artifacts (default: build/ next to the main file)
+  --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu
+  --name <name>       program name (default: name of the main file)
+  --lib               build a library: build/<name>/lib.xrb + lib.xrh
+  --linker-script <f> linker script for elf/bin (ld.lld -T), e.g. for a kernel
+  -O0 -O1 -O2 -O3     optimization level (default: -O2)
+  -v, --verbose       show linker commands
+--- stderr

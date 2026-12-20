@@ -1,5 +1,5 @@
 // Typy (`i32`, `[T; 3]`, `(A, B)`, `fn(A) -> B`, `T?`), ścieżki i parametry generyczne.
-// Odpowiednik crates/xore_parser/src/types.rs.
+// Odpowiednik bootstrap/rust/crates/xore_parser/src/types.rs.
 
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::expressions;

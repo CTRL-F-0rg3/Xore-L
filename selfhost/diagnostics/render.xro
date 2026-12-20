@@ -1,4 +1,4 @@
-// Wyświetlanie błędów w terminalu. Odpowiednik crates/xore_diagnostics/src/render.rs
+// Wyświetlanie błędów w terminalu. Odpowiednik bootstrap/rust/crates/xore_diagnostics/src/render.rs
 // (ten sam wygląd znak w znak), np.:
 //
 //     error[E0101]: missing semicolon

@@ -1,4 +1,4 @@
-// Pojedynczy komunikat o błędzie. Odpowiednik crates/xore_diagnostics/src/diagnostic.rs.
+// Pojedynczy komunikat o błędzie. Odpowiednik bootstrap/rust/crates/xore_diagnostics/src/diagnostic.rs.
 //
 // Tworzy się go z kodu błędu i miejsca, a potem dokłada szczegóły:
 //

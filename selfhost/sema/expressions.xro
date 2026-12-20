@@ -1,5 +1,5 @@
 // Wyrażenia: literały, nazwy, operatory jedno- i dwuargumentowe, `as`, napisy `f"..."`.
-// Odpowiednik crates/xore_sema/src/check/expr.rs.
+// Odpowiednik bootstrap/rust/crates/xore_sema/src/check/expr.rs.
 //
 // Typ literału liczbowego bierze się z miejsca, w którym stoi (`let x : u8 = 3` → `u8`).
 // Gdy nic go nie narzuca, liczba całkowita ma typ `i32`, a zmiennoprzecinkowa `f64`.
@@ -482,14 +482,15 @@ fn check_binary(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast,
         return add(a, ExprKind::Binary(op, operands.left, operands.right), ty, at);
     }
 
-    // Napisy, enumy, struktury, listy, tablice i `T?` porównujemy tylko `==` i `!=`
-    // (napisy bajt po bajcie, reszta pole po polu).
+    // Enumy, struktury, listy, tablice i `T?` porównujemy tylko `==` i `!=` (pole po polu).
+    // Napisy także `<`, `<=`, `>`, `>=`: bajt po bajcie, jak słownik (krótszy początek jest mniejszy).
     let mut operand_ok : bool = false;
     let is_equality : bool = op == BinaryOp::Equal or op == BinaryOp::NotEqual;
     if is_equality and analyzer::is_comparable(a, left_type) {
         operand_ok = true;
     } elif is_comparison {
-        operand_ok = types::is_numeric(a.types, left_type) or left_type == types::BOOL or left_type == types::CHAR;
+        operand_ok = types::is_numeric(a.types, left_type) or left_type == types::BOOL or left_type == types::CHAR
+            or left_type == types::STR;
     } elif op == BinaryOp::BitAnd or op == BinaryOp::BitOr or op == BinaryOp::BitXor {
         operand_ok = types::is_int(a.types, left_type) or left_type == types::BOOL;
     } else {
@@ -500,7 +501,11 @@ fn check_binary(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast,
         let name : str = analyzer::type_name(a, left_type);
         let mut error : Diagnostic = error_at("E0303", at).label(f"cannot use `{symbol}` with `{name}`");
         if left_type == types::STR {
-            error = error.note("operations on strings are not supported yet");
+            if op == BinaryOp::Add {
+                error = error.help("join strings with a format string: `f\"{a}{b}\"`");
+            } else {
+                error = error.note("strings support `==`, `!=`, `<`, `<=`, `>` and `>=`");
+            }
         }
         analyzer::report(a, error);
         return error_expr(a, at);

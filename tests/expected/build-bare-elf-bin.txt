@@ -1,0 +1,11 @@
+$ xore build examples/bare/main.xore --emit elf,bin --out-dir OUT/bare-elf
+--- exit: 0
+--- stdout
+   Compiling main
+   Compiling core::math
+   Compiling main (x86_64-pc-linux-gnu)
+       Image OUT/bare-elf/main.bin (load at 0x200120, entry 0x2011a0, 5149 bytes)
+     Created OUT/bare-elf/main.elf
+     Created OUT/bare-elf/main.bin
+    Finished
+--- stderr

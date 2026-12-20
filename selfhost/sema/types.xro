@@ -1,4 +1,4 @@
-// Typy po analizie semantycznej. Odpowiednik crates/xore_sema/src/types.rs.
+// Typy po analizie semantycznej. Odpowiednik bootstrap/rust/crates/xore_sema/src/types.rs.
 //
 // Różnica względem Rust: typy są „internowane”. Każdy typ dostaje numer (`TypeId`) w tablicy
 // `TypeTable`, a ten sam typ ma zawsze ten sam numer. Dzięki temu:

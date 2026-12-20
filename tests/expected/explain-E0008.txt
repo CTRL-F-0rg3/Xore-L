@@ -1,0 +1,20 @@
+$ xore explain E0008
+--- exit: 0
+--- stdout
+E0008: unterminated block comment
+
+A `/*` comment was never closed with `*/`.
+
+Erroneous code
+    /* the end of this comment is missing
+    fn main() -> unit {}
+
+Why this happens
+    Block comments can be nested, so every `/*` needs its own `*/`. Until
+    all of them are closed, the rest of the file is treated as a comment.
+
+How to fix
+    /* a comment */
+    /* outer /* inner */ still outer */
+    fn main() -> unit {}
+--- stderr

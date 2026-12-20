@@ -1,0 +1,22 @@
+$ xore explain E0004
+--- exit: 0
+--- stdout
+E0004: invalid character literal
+
+A character literal must contain exactly one character.
+
+Erroneous code
+    let empty : char = '';     // no character
+    let two : char = 'ab';     // two characters
+
+Why this happens
+    The type `char` holds a single Unicode character. Text of any other
+    length is a string and is written in double quotes.
+
+How to fix
+    let c : char = 'a';
+    let s : str = "ab";        // use a string for longer text
+
+See also
+    E0003 (unterminated character literal)
+--- stderr

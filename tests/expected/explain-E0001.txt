@@ -1,0 +1,22 @@
+$ xore explain E0001
+--- exit: 0
+--- stdout
+E0001: unknown character
+
+The source code contains a character that is not part of xore's syntax.
+
+Erroneous code
+    let price : f64 = $9.99;
+
+Why this happens
+    Outside of strings, characters and comments, xore only accepts letters,
+    digits, `_`, operators and punctuation. Symbols such as `$`, `@` or a
+    backtick have no meaning in the language.
+
+How to fix
+    let price : f64 = 9.99;      // remove the character
+    let label : str = "$9.99";   // or put it inside a string
+
+See also
+    E0002 (unterminated string)
+--- stderr

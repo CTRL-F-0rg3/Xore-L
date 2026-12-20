@@ -1,0 +1,23 @@
+$ xore explain E0303
+--- exit: 0
+--- stdout
+E0303: invalid operator for type
+
+An operator is used with operand types it does not support.
+
+Erroneous code
+    let a : bool = true + false;
+    let b : i32 = 1 + 2.0;
+
+Why this happens
+    Arithmetic works on numbers of the same type, `and`/`or`/`not` on
+    `bool`, bit operators on integers. Both sides of an operator must have
+    the same type: convert one of them with `as`.
+
+How to fix
+    let a : bool = true or false;
+    let b : f64 = 1 as f64 + 2.0;
+
+See also
+    E0300 (mismatched types), E0304 (invalid cast)
+--- stderr

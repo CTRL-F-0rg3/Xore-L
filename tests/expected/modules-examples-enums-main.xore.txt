@@ -1,0 +1,11 @@
+$ xore modules examples/enums/main.xore
+--- exit: 0
+--- stdout
+library examples/enums/lib
+library /home/ctrl/project/xore-lang/lib
+module main source crate examples/enums/main.xore
+module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
+module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
+module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
+module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
+--- stderr

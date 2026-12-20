@@ -1,5 +1,5 @@
 // Rdzeń parsera: poruszanie się po tokenach, zgłaszanie błędów i odzyskiwanie po błędzie.
-// Odpowiednik crates/xore_parser/src/parser.rs.
+// Odpowiednik bootstrap/rust/crates/xore_parser/src/parser.rs.
 //
 // Funkcje parsujące zwracają `T ! Reported`. `Reported` znaczy „błąd został już zgłoszony”:
 // przerywa bieżącą konstrukcję, a wywołujący decyduje, gdzie wznowić czytanie

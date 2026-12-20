@@ -1,0 +1,24 @@
+zero
+small
+medium
+negative
+large
+10
+9
+14
+0
+Hello, xore
+Siema, xore
+16
+42
+10000
+256
+-3
+-2
+255
+-5
+A
+5
+0.25
+panic: index out of bounds
+--- exit: 101

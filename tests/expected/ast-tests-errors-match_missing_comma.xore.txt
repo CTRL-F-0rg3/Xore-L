@@ -1,0 +1,15 @@
+$ xore ast tests/errors/match_missing_comma.xore
+--- exit: 1
+--- stdout
+(fn main () -> unit { (let mut x : i32 0); (match 1 (1 => { (= x 1); }) (_ => { (= x 2); })) })
+--- stderr
+error[E0100]: unexpected token
+--> tests/errors/match_missing_comma.xore:6:9
+    |
+  5>         1 => x = 1
+  6>         _ => x = 2,
+    |         ^ expected `,` between match arms, found `_`
+  7>     }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+

@@ -1,0 +1,5 @@
+$ xore ast lib/core/lib.xro
+--- exit: 0
+--- stdout
+(const public VERSION : str "0.1.0")
+--- stderr

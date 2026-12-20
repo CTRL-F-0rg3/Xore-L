@@ -1,0 +1,24 @@
+$ xore explain e0101
+--- exit: 0
+--- stdout
+E0101: missing semicolon
+
+A statement is not terminated with `;`.
+
+Erroneous code
+    let a : i32 = 1
+    let b : i32 = 2;
+
+Why this happens
+    Statements end with `;`. Only the last expression of a block may omit
+    it: that expression becomes the value of the block. `if`, `match`,
+    `for`, `while` and plain blocks used as statements do not need `;`
+    either.
+
+How to fix
+    let a : i32 = 1;
+    let b : i32 = 2;
+
+See also
+    E0100 (unexpected token)
+--- stderr

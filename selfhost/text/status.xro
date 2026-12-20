@@ -1,0 +1,45 @@
+// Linie postępu budowania na standardowym wyjściu: `   Compiling main`, `    Finished in 1.20s`.
+// Etykieta jest wyrównana do prawej na 12 znakach, jak `{:>12}` w Rust.
+//
+// `highlighted` maluje etykietę na pogrubiony magenta — tylko na terminalu i gdy nie ustawiono
+// `NO_COLOR`, więc w testach i potokach (`xore build ... | less`) tekst zostaje czysty.
+
+use import std::env;
+
+extern fn isatty(fd : i32) -> i32;
+
+const STDOUT : i32 = 1;
+const BOLD_MAGENTA : str = "\u{1b}[1;35m";
+const RESET : str = "\u{1b}[0m";
+
+// Zwykła linia, bez kolorów.
+public fn line(label : str, text : str) -> unit {
+    print(f"{padding(label)}{label} {text}");
+}
+
+// Linia z wyróżnioną etykietą.
+public fn highlighted(label : str, text : str) -> unit {
+    if colors() {
+        print(f"{padding(label)}{BOLD_MAGENTA}{label}{RESET} {text}");
+    } else {
+        line(label, text);
+    }
+}
+
+fn padding(label : str) -> str {
+    let mut spaces : str = "";
+    for _ in label.len()..12 {
+        spaces = f"{spaces} ";
+    }
+    spaces
+}
+
+fn colors() -> bool {
+    if isatty(STDOUT) == 0 {
+        return false;
+    }
+    match env::var("NO_COLOR") {
+        some(_) => false,
+        none => true,
+    }
+}

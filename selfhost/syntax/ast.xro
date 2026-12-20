@@ -1,4 +1,4 @@
-// Drzewo składni (AST): wynik parsera. Odpowiednik crates/xore_ast.
+// Drzewo składni (AST): wynik parsera. Odpowiednik bootstrap/rust/crates/xore_ast.
 //
 // Różnica względem Rust: węzły nie trzymają swoich dzieci bezpośrednio. Wszystkie wyrażenia,
 // wzorce, typy i bloki leżą w listach obiektu `Ast`, a rodzic zapamiętuje numer dziecka

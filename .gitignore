@@ -1,4 +1,9 @@
 /target
+bootstrap/rust/target/
 *.xrb
 build/
 editors/vscode/build/
+
+# Ziarno bootstrapu (kompilator xore jako bitcode) jest częścią repozytorium.
+!bootstrap/seed/xore.xrb
+*.zip

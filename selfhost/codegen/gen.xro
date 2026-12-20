@@ -1,5 +1,5 @@
-// Stan generatora kodu i generowanie jednej funkcji. Odpowiednik crates/xore_codegen/src/module.rs
-// i crates/xore_codegen/src/function.rs.
+// Stan generatora kodu i generowanie jednej funkcji. Odpowiednik bootstrap/rust/crates/xore_codegen/src/module.rs
+// i bootstrap/rust/crates/xore_codegen/src/function.rs.
 //
 // W Rust są dwa obiekty: `ModuleGen` (moduł LLVM, napisy) i `FunctionGen` (bieżąca funkcja).
 // Tutaj to jeden `Gen`: część „modułowa” zmienia się przy przejściu do następnego modułu,

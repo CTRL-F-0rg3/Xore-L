@@ -1,0 +1,11 @@
+$ xore build tests/programs/errors_and_methods.xore --out-dir OUT/program-errors_and_methods
+--- exit: 0
+--- stdout
+   Compiling errors_and_methods
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling errors_and_methods (x86_64-pc-linux-gnu)
+     Created OUT/program-errors_and_methods/errors_and_methods
+    Finished
+--- stderr

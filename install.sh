@@ -6,11 +6,14 @@
 #   ./install.sh --prefix /usr/local   (wtedy uruchom przez sudo)
 #   ./install.sh --no-editors     bez wtyczek
 #   ./install.sh --no-path        nie zmieniaj plików startowych powłoki
-#   ./install.sh --selfhost       dodatkowo `xore-selfhost` (kompilator napisany w xore)
+#   ./install.sh --rust           zainstaluj archiwalny kompilator w Rust (bootstrap/rust; cargo)
+#
+# Instalowany `xore` to kompilator napisany w xore (selfhost/). Buduje go ./bootstrap.sh
+# z ziarna (bootstrap/seed/xore.xrb) przez clang — Rust nie jest potrzebny.
 #
 # Układ po instalacji (PREFIX domyślnie ~/.local):
 #   PREFIX/bin/xore                   -> dowiązanie do PREFIX/lib/xore/bin/xore
-#   PREFIX/lib/xore/bin/xore          kompilator
+#   PREFIX/lib/xore/bin/xore          kompilator (selfhost)
 #   PREFIX/lib/xore/lib/{core,std}    biblioteki (kompilator szuka ich w <katalog programu>/../lib)
 #   PREFIX/share/doc/xore/            manual PDF
 # Odinstalowanie: ./uninstall.sh (z tymi samymi --prefix).
@@ -21,10 +24,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="$HOME/.local"
 WITH_EDITORS=1
 WITH_PATH=1
-WITH_SELFHOST=0
+WITH_RUST=0
 
 usage() {
-    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -33,7 +36,8 @@ while [ $# -gt 0 ]; do
         --prefix=*) PREFIX="${1#--prefix=}" ;;
         --no-editors) WITH_EDITORS=0 ;;
         --no-path) WITH_PATH=0 ;;
-        --selfhost) WITH_SELFHOST=1 ;;
+        --rust) WITH_RUST=1 ;;
+        --selfhost) ;;   # dawna opcja: selfhost jest teraz domyślny
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -46,20 +50,31 @@ has() { command -v "$1" >/dev/null 2>&1; }
 
 # ---------- wymagania ----------
 
-has cargo || { echo "error: cargo (Rust) is needed to build the compiler: https://rustup.rs" >&2; exit 1; }
+if [ "$WITH_RUST" = 1 ]; then
+    has cargo || { echo "error: --rust needs cargo (Rust): https://rustup.rs" >&2; exit 1; }
+else
+    has clang || { echo "error: clang is needed to build the compiler from the seed (e.g. pacman -S clang)" >&2; exit 1; }
+fi
 has llvm-config || warn "llvm-config not found; the build needs LLVM (e.g. pacman -S llvm, apt install llvm-dev)"
 has cc || has clang || has gcc || warn "no C compiler (cc/clang/gcc): \`xore build\` needs one to link programs"
 has ld.lld || warn "ld.lld not found: needed only for --emit elf/bin (package lld)"
 
 # ---------- kompilator ----------
 
-step Building "xore (cargo build --release)"
-cargo build --release --quiet --manifest-path "$REPO/Cargo.toml" -p xore
+if [ "$WITH_RUST" = 1 ]; then
+    step Building "xore (the archived Rust compiler, cargo build --release)"
+    cargo build --release --quiet --manifest-path "$REPO/bootstrap/rust/Cargo.toml" -p xore
+    COMPILER="$REPO/bootstrap/rust/target/release/xore"
+else
+    step Bootstrapping "xore (seed -> stage1 -> stage2 = stage1)"
+    "$REPO/bootstrap.sh" | sed 's/^/    /'
+    COMPILER="$REPO/selfhost/build/xore"
+fi
 
 HOME_DIR="$PREFIX/lib/xore"
 step Installing "compiler -> $HOME_DIR"
 mkdir -p "$HOME_DIR/bin" "$HOME_DIR/lib" "$PREFIX/bin"
-install -m 755 "$REPO/target/release/xore" "$HOME_DIR/bin/xore"
+install -m 755 "$COMPILER" "$HOME_DIR/bin/xore"
 for library in core std; do
     rm -rf "${HOME_DIR:?}/lib/$library"
     cp -r "$REPO/lib/$library" "$HOME_DIR/lib/$library"
@@ -72,12 +87,13 @@ if [ -f "$REPO/docs/xore-manual.pdf" ]; then
     step Installing "manual -> $PREFIX/share/doc/xore/xore-manual.pdf"
 fi
 
-if [ "$WITH_SELFHOST" = 1 ]; then
-    step Building "xore-selfhost (the compiler written in xore)"
-    selfhost_build="$(mktemp -d)"
-    "$HOME_DIR/bin/xore" build "$REPO/selfhost/main.xore" --out-dir "$selfhost_build" -o "$HOME_DIR/bin/xore-selfhost" >/dev/null
-    rm -rf "$selfhost_build"
-    ln -sf "$HOME_DIR/bin/xore-selfhost" "$PREFIX/bin/xore-selfhost"
+# Po starszych instalacjach: osobny `xore-selfhost` nie jest już potrzebny.
+if [ -e "$HOME_DIR/bin/xore-selfhost" ]; then
+    rm -f "$HOME_DIR/bin/xore-selfhost"
+    if [ -L "$PREFIX/bin/xore-selfhost" ]; then
+        rm -f "$PREFIX/bin/xore-selfhost"
+    fi
+    step Removed "xore-selfhost (now \`xore\` itself is the selfhost compiler)"
 fi
 
 # ---------- PATH ----------

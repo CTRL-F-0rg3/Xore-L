@@ -1,5 +1,5 @@
 // ELF → `.bin`: surowy obraz pamięci, taki jak `objcopy -O binary`.
-// Odpowiednik crates/xore_link/src/elf2bin.rs.
+// Odpowiednik bootstrap/rust/crates/xore_link/src/elf2bin.rs.
 //
 // Bierzemy sekcje, które trafiają do pamięci (flaga `SHF_ALLOC`: kod, stałe, dane),
 // i układamy je w jednym pliku od najniższego adresu. Przerwy między nimi wypełniamy zerami.

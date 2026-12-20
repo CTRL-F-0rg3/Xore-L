@@ -1,22 +1,23 @@
-// Kompilator xore napisany w xore (selfhost): od leksera po plik wykonywalny.
+// xore — główny kompilator języka xore, napisany w samym xore (selfhost).
 //
-// Użycie:
-//     xore build selfhost/main.xore
-//     selfhost/build/main build <main.xore> [opcje] — program, `.elf`, `.bin`..., jak `xore build`
-//     selfhost/build/main run <main.xore> [opcje] [-- argumenty] — buduje i uruchamia, jak `xore run`
-//     selfhost/build/main tokens <pliki...>   — tokeny w formacie `xore tokens`
-//     selfhost/build/main ast <pliki...>      — drzewo składni w formacie `xore ast`
-//     selfhost/build/main check <pliki...>    — tylko błędy, jak `xore check`
-//     selfhost/build/main modules <main.xore> — moduły wczytane przez loader, jak `xore modules`
-//     selfhost/build/main analyze <main.xore> — loader i analiza; błędy jak `xore build`
+//     xore build <main.xore>    buduje program (`--emit exe,elf,bin,...`, patrz driver/options.xro)
+//     xore run <main.xore>      buduje i uruchamia program
+//     xore check <pliki...>     sprawdza same pliki (lekser + parser)
+//     xore explain <kod>        pełne wyjaśnienie błędu, np. `xore explain E0101`
+//     xore tokens <pliki...>    wypisuje tokeny (do sprawdzania leksera)
+//     xore ast <pliki...>       wypisuje drzewo składni (do sprawdzania parsera)
+//     xore modules <main.xore>  wypisuje moduły wczytane przez loader
+//     xore analyze <main.xore>  tylko loader i analiza (bez generowania kodu)
 //
-// Kompilator w Rust (crates/) zostaje: buduje ten program i służy do porównań wyników.
-// Polecenia piszą to samo (znak w znak) co odpowiadające im polecenia `xore`.
+// Bootstrap (`./bootstrap.sh` w katalogu głównym): clang robi pierwszą wersję tego programu
+// z ziarna (bootstrap/seed/xore.xrb), a potem program buduje sam siebie. Testy: tests/run.sh.
+// Archiwalna pierwsza wersja w Rust (bootstrap/rust/) daje te same wyniki bajt w bajt.
 
 use import std::env;
 use import std::fs;
 use import std::io;
 use crate::diagnostics::diagnostic::Diagnostic;
+use crate::diagnostics::explain;
 use crate::diagnostics::render;
 use crate::diagnostics::render::Renderer;
 use crate::diagnostics::source;
@@ -38,6 +39,7 @@ use crate::sema::collect;
 use crate::codegen::llvm;
 use crate::codegen::types;
 use crate::codegen::gen;
+use crate::codegen::target;
 use crate::driver::build;
 use crate::driver::link;
 use crate::driver::options;
@@ -48,11 +50,12 @@ use crate::text::position;
 use crate::text::position::LineTracker;
 use crate::text::os_error;
 use crate::text::stderr;
+use crate::text::status;
 
 fn main() -> i32 {
     if env::arg_count() < 2 {
         print_usage();
-        return 1;
+        return 0;
     }
     let command : str = env::arg(1);
     let mut paths : [str] = [];
@@ -67,24 +70,62 @@ fn main() -> i32 {
         "analyze" => analyze(paths),
         "build" => build_command(paths),
         "run" => run_command(paths),
+        "explain" => explain_command(paths),
+        "help" | "--help" | "-h" => {
+            print_usage();
+            0
+        }
+        "version" | "--version" | "-V" => {
+            print(version_line());
+            0
+        }
         _ => {
-            stderr::write_str(f"error: unknown command `{command}`\n");
+            stderr::write_str(f"unknown command `{command}`\n\n");
             print_usage();
             1
         }
     }
 }
 
-fn print_usage() -> unit {
-    print("usage:");
-    print("  main build <main.xore> [options]   build a program (see `main build --help`)");
-    print("  main run <main.xore> [options]     build and run a program");
-    print("  main tokens <files...>   print the tokens of each file");
-    print("  main ast <files...>      print the syntax tree of each file");
-    print("  main check <files...>    check the syntax of each file");
-    print("  main modules <main.xore> print the modules a program loads");
-    print("  main analyze <main.xore> load and analyze a program, print its errors");
+// Wersja kompilatora. Selfhost jest teraz głównym kompilatorem; `selfhost` w nawiasie
+// odróżnia go od archiwalnej pierwszej wersji w Rust (bootstrap/rust/).
+const VERSION : str = "0.1.0";
+
+// Np. `xore 0.1.0 (LLVM 23.1.5, selfhost)`.
+fn version_line() -> str {
+    let llvm_version : str = target::llvm_version();
+    f"xore {VERSION} (LLVM {llvm_version}, selfhost)"
 }
+
+fn print_usage() -> unit {
+    print(version_line());
+    print("");
+    print("usage:");
+    print("  xore build <main.xore>   build a program (see `xore build --help`)");
+    print("  xore run <main.xore>     build and run a program");
+    print("  xore check <files...>    check the syntax of .xro/.xore/.xrh files");
+    print("  xore explain <code>      explain an error code, e.g. `xore explain E0101`");
+    print("  xore tokens <files...>   print the tokens of each file");
+    print("  xore ast <files...>      print the syntax tree of each file");
+    print("  xore modules <main.xore> print the modules a program loads");
+    print("  xore --version           print the version");
+}
+
+// `explain`: pełne wyjaśnienie kodu błędu, jak `xore explain`.
+fn explain_command(args : [str]) -> i32 {
+    if args.len() != 1 {
+        stderr::write_str("usage: xore explain <code>, e.g. `xore explain E0101`\n");
+        return 1;
+    }
+    let code : str = args[0];
+    if not explain::explain(code, isatty(1) != 0) {
+        stderr::write_str(f"`{code}` is not a known error code\n");
+        return 1;
+    }
+    0
+}
+
+extern fn isatty(fd : i32) -> i32;
 
 // ---------- polecenia ----------
 
@@ -175,7 +216,7 @@ fn check(paths : [str]) -> i32 {
 }
 
 // `modules`: loader tak jak w `xore build` (program dla systemu, z `std`), a potem lista tego,
-// co wczytał (format opisany przy `print_modules` w crates/xore/src/main.rs).
+// co wczytał (format opisany przy `print_modules` w bootstrap/rust/crates/xore/src/main.rs).
 fn print_modules(args : [str]) -> i32 {
     if args.len() != 1 {
         stderr::write_str("usage: xore modules <main.xore>\n");
@@ -279,7 +320,7 @@ fn run_command(args : [str]) -> i32 {
     let built : build::Built = build::build(options) ?? return 1;
     let executable : str = built.executable ?? return 1;
 
-    build::status("Running", executable);
+    status::line("Running", executable);
     let mut command : str = link::shell_quote(executable);
     for argument in options.program_arguments {
         command = f"{command} {link::shell_quote(argument)}";

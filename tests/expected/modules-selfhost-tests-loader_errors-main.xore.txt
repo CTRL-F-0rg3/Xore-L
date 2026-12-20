@@ -1,0 +1,55 @@
+$ xore modules selfhost/tests/loader_errors/main.xore
+--- exit: 1
+--- stdout
+library selfhost/tests/loader_errors/lib
+library /home/ctrl/project/xore-lang/lib
+module main source crate selfhost/tests/loader_errors/main.xore
+module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
+module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
+module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
+module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
+module main::broken source crate selfhost/tests/loader_errors/broken.xro
+--- stderr
+error[E0200]: module not found
+--> selfhost/tests/loader_errors/main.xore:2:12
+    |
+  1> // Błędy loadera: brak modułu, brak biblioteki, brak nagłówka i błąd składni w module.
+  2> use crate::missing::thing;
+    |            ^^^^^^^^^^^^^^ no file for module `missing`
+  3> use import nothing::here;
+    |
+= help: create `missing.xro` next to the main file
+= docs: run xore explain E0200 for a detailed explanation
+
+error[E0201]: library not found
+--> selfhost/tests/loader_errors/main.xore:3:12
+    |
+  2> use crate::missing::thing;
+  3> use import nothing::here;
+    |            ^^^^^^^^^^^^^ library `nothing` not found
+  4> #included <"absent.xrh">;
+    |
+= note: searched in: selfhost/tests/loader_errors/lib, /home/ctrl/project/xore-lang/lib
+= docs: run xore explain E0201 for a detailed explanation
+
+error[E0202]: header file not found
+--> selfhost/tests/loader_errors/main.xore:4:1
+    |
+  3> use import nothing::here;
+  4> #included <"absent.xrh">;
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^ cannot find `absent.xrh`
+  5> use crate::broken;
+    |
+= note: looked next to the including file, in selfhost/tests/loader_errors
+= docs: run xore explain E0202 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/loader_errors/broken.xro:1:12
+    |
+  1> fn broken( -> i32 { 0 }
+    |            ^^ expected a parameter name, found `->`
+  2>
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error: could not compile `main` due to 4 previous errors

@@ -1,5 +1,5 @@
 // Przepływ sterowania: `if`, `match`, wzorce, pętle, `return`, `fail`, `?`, `catch`, przypisania.
-// Odpowiednik crates/xore_sema/src/check/control.rs.
+// Odpowiednik bootstrap/rust/crates/xore_sema/src/check/control.rs.
 
 use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::loader::loader::Loader;

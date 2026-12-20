@@ -1,0 +1,108 @@
+$ xore analyze selfhost/tests/sema/names.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0204]: duplicate definition
+--> selfhost/tests/sema/names.xore:4:8
+    |
+  3> struct Point { x : i32, y : i32 }
+  4> struct Point { z : i32 }
+    |        ^^^^^ `Point` is defined more than once in this module
+  5>
+    |
+= docs: run xore explain E0204 for a detailed explanation
+
+error[E0204]: duplicate definition
+--> selfhost/tests/sema/names.xore:9:4
+    |
+  8> fn helper(value : i32) -> i32 = value;
+  9> fn helper(value : i64) -> i64 = value;
+    |    ^^^^^^ `helper` is defined more than once in this module
+ 10>
+    |
+= docs: run xore explain E0204 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:15:11
+    |
+ 14>     let counter : i32 = 1;
+ 15>     print(countr);
+    |           ^^^^^^ cannot find `countr` in this scope
+ 16>     print(hlper(2));
+    |
+= help: a name with a similar spelling exists: counter
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:16:11
+    |
+ 15>     print(countr);
+ 16>     print(hlper(2));
+    |           ^^^^^ cannot find `hlper` in this scope
+ 17>     let p : Pointt = Point { x: 1, y: 2 };
+    |
+= help: a name with a similar spelling exists: helper
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/names.xore:17:13
+    |
+ 16>     print(hlper(2));
+ 17>     let p : Pointt = Point { x: 1, y: 2 };
+    |             ^^^^^^ unknown type `Pointt`
+ 18>     let c : Color = Color::Blue;
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:18:28
+    |
+ 17>     let p : Pointt = Point { x: 1, y: 2 };
+ 18>     let c : Color = Color::Blue;
+    |                            ^^^^ `Color` has no variant or function `Blue`
+ 19>     let q : Missing::Type = 3;
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/names.xore:19:13
+    |
+ 18>     let c : Color = Color::Blue;
+ 19>     let q : Missing::Type = 3;
+    |             ^^^^^^^^^^^^^ unknown type `Missing::Type`
+ 20>     let r : i32 = LIMT;
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:20:19
+    |
+ 19>     let q : Missing::Type = 3;
+ 20>     let r : i32 = LIMT;
+    |                   ^^^^ cannot find `LIMT` in this scope
+ 21>     unknown_function();
+    |
+= help: a name with a similar spelling exists: LIMIT
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:21:5
+    |
+ 20>     let r : i32 = LIMT;
+ 21>     unknown_function();
+    |     ^^^^^^^^^^^^^^^^ cannot find `unknown_function` in this scope
+ 22>     print(std::io::nothing);
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/names.xore:22:20
+    |
+ 21>     unknown_function();
+ 22>     print(std::io::nothing);
+    |                    ^^^^^^^ cannot find `nothing` in `std::io`
+ 23> }
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error: could not compile `names` due to 10 previous errors

@@ -1,6 +1,6 @@
 // Tokeny: najmniejsze znaczące kawałki kodu (słowo kluczowe, nazwa, liczba, operator...).
 //
-// Odpowiednik crates/xore_lexer/src/token.rs. Różnica: tekst tokenów (nazwy, napisy) to
+// Odpowiednik bootstrap/rust/crates/xore_lexer/src/token.rs. Różnica: tekst tokenów (nazwy, napisy) to
 // kawałki tekstu pliku, a nie nowe napisy, więc lekser nie musi przydzielać pamięci.
 
 // Położenie tokenu w pliku: bajty od `start` do `end` (bez `end`).
@@ -331,6 +331,7 @@ public fn symbol(kind : TokenKind) -> str {
         TokenKind::CaretEq => "^=",
         TokenKind::ShlEq => "<<=",
         TokenKind::ShrEq => ">>=",
+        TokenKind::Underscore => "_",
         _ => "?",
     }
 }

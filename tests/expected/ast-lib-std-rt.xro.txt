@@ -1,0 +1,11 @@
+$ xore ast lib/std/rt.xro
+--- exit: 0
+--- stdout
+(fn extern write (fd : i32, bytes : str, count : usize) -> isize ;)
+(fn extern fflush (stream : usize) -> i32 ;)
+(fn extern exit (code : i32) -> unit ;)
+(const STDERR : i32 2)
+(fn public write_error (text : str) -> unit { (call write STDERR text (.len text)); })
+(fn public panic (message : str) -> unit { (call fflush 0); (call write_error "panic: "); (call write_error message); (call write_error "\n"); (call exit 101); })
+(fn public main_failed (message : str) -> i32 { (call fflush 0); (call write_error "error: "); (call write_error message); (call write_error "\n"); 1 })
+--- stderr

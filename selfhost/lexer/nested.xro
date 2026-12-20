@@ -1,0 +1,34 @@
+// Napisy i znaki zagnieżdżone w wartości `{...}` napisu `f"..."`, np.
+//
+//     f"lista: {join(names, ", ")}"      f"cudzysłów: {'"'}"
+//
+// Lekser (szukając końca `f"..."`) i parser (szukając `}` zamykającego wartość) muszą je
+// pominąć w całości: `"` w środku nie kończy napisu `f"..."`, a `}` w środku nie zamyka wartości.
+// Zagnieżdżony napis musi się skończyć w tej samej linii — inaczej `"` traktujemy jak koniec
+// `f"..."` (np. przy literówce `f"{x"`), żeby błąd wskazywał niezamknięte `{`.
+
+// Pozycja tuż za zamykającym cudzysłowem literału, który zaczyna się w `text[start]`
+// (`"` albo `'`); `none`, gdy literał nie kończy się w tej samej linii.
+public fn literal_end(text : str, start : usize) -> usize? {
+    let quote : u8 = text[start];
+    let mut position : usize = start + 1;
+    while position < text.len() {
+        let c : u8 = text[position];
+        if c == '\n' as u8 {
+            return none;
+        }
+        if c == '\\' as u8 {
+            // Sekwencja ucieczki: następny bajt (np. `\"`) nie zamyka literału.
+            position += 2;
+            continue;
+        }
+        if c == quote {
+            return some(position + 1);
+        }
+        position += 1;
+    }
+    none
+}
+
+// Czy bajt otwiera literał (napis albo znak)?
+public fn is_quote(c : u8) -> bool = c == '"' as u8 or c == '\'' as u8;

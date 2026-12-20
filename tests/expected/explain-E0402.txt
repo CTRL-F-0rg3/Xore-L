@@ -1,0 +1,22 @@
+$ xore explain E0402
+--- exit: 0
+--- stdout
+E0402: `break` or `continue` outside a loop
+
+`break` or `continue` is used where there is no loop to leave or continue.
+
+Erroneous code
+    fn f() -> unit {
+        break;
+    }
+
+Why this happens
+    `break` ends the innermost `for` or `while` loop and `continue` starts
+    its next iteration. Outside a loop they have no meaning; use `return` to
+    leave a function.
+
+How to fix
+    fn f() -> unit {
+        return;
+    }
+--- stderr

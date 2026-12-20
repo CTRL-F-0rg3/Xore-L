@@ -1,5 +1,5 @@
 // Wczytywanie programu: plik główny, moduły projektu, biblioteki i nagłówki.
-// Odpowiednik `crates/xore_loader/src/lib.rs` — te same ścieżki, kolejność i błędy.
+// Odpowiednik `bootstrap/rust/crates/xore_loader/src/lib.rs` — te same ścieżki, kolejność i błędy.
 //
 // Gdzie szukamy plików:
 //

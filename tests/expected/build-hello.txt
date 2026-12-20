@@ -1,0 +1,13 @@
+$ xore build examples/hello/main.xore --emit exe,ll --out-dir OUT/hello
+--- exit: 0
+--- stdout
+   Compiling main
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling core::math
+   Compiling main (x86_64-pc-linux-gnu)
+     Created OUT/hello/main.ll
+     Created OUT/hello/main
+    Finished
+--- stderr

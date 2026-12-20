@@ -1,0 +1,15 @@
+$ xore analyze selfhost/tests/sema/main_signature.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0408]: invalid `main` signature
+--> selfhost/tests/sema/main_signature.xore:1:4
+    |
+  1> fn main(args : str) -> f64 {
+    |    ^^^^ `main` must take no parameters and return `unit` or `i32`
+  2>     1.0
+    |
+= note: an error type is allowed too: `fn main() -> unit ! str`
+= docs: run xore explain E0408 for a detailed explanation
+
+error: could not compile `main_signature` due to 1 previous error

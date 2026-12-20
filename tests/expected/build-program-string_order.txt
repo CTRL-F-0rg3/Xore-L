@@ -1,0 +1,11 @@
+$ xore build tests/programs/string_order.xore --out-dir OUT/program-string_order
+--- exit: 0
+--- stdout
+   Compiling string_order
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling string_order (x86_64-pc-linux-gnu)
+     Created OUT/program-string_order/string_order
+    Finished
+--- stderr

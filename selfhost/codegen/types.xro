@@ -1,4 +1,4 @@
-// Jak typy xore wyglądają w LLVM. Odpowiednik crates/xore_codegen/src/types.rs.
+// Jak typy xore wyglądają w LLVM. Odpowiednik bootstrap/rust/crates/xore_codegen/src/types.rs.
 //
 //     i32, u8 ...   -> i32, i8 ...            str        -> { ptr, i64 } (bajty, długość)
 //     f32, f64      -> float, double          unit       -> {}

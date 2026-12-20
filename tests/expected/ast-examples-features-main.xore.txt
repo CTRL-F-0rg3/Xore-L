@@ -1,0 +1,17 @@
+$ xore ast examples/features/main.xore
+--- exit: 0
+--- stdout
+(const LIMIT : i32 5)
+(struct Counter (value : i32) (step : i32))
+(impl Counter
+    (fn public new (step : i32) -> Self = (new Self (value 0) step))
+    (fn public next (self) -> Self = (new Self (value (+ (. self value) (. self step))) ..self))
+)
+(fn classify (n : i32) -> str { (match n (0 => "zero") (1 | 2 | 3 => "small") (4..=9 => "medium") (x if (< x 0) => "negative") (_ => "large")) })
+(fn clamp (v : i32, lo : i32, hi : i32) (guard (< v lo) { (return lo); }) (guard (> v hi) { (return hi); }) -> i32 { v })
+(fn isqrt (n : i64) (requires (>= n 0)) (ensures (|r| (and (<= (* r r) n) (> (* (+ r 1) (+ r 1)) n)))) -> i64 { (let mut r : i64 0); (while (<= (* (+ r 1) (+ r 1)) n) { (+= r 1); }); r })
+(fn parse_digit (c : char) -> u8 ! str { (if ((or (< c '0') (> c '9')) { (fail "not a digit"); })); (- (as c u8) 48) })
+(fn digit_or_zero (c : char) (where d : u8 (call parse_digit c) else { (return 0); }) -> u8 { (* d 2) })
+(fn greet (name : str, greeting : str = "Hello") -> unit { (call std::io::write_str greeting); (call std::io::write_str ", "); (call print name); })
+(fn main () -> i32 { (call print (call classify 0)); (call print (call classify 2)); (call print (call classify 7)); (call print (call classify (- 4))); (call print (call classify 100)); (call print (call clamp 15 0 10)); (call print (call isqrt 99)); (call print (call digit_or_zero '7')); (call print (call digit_or_zero 'x')); (call greet "xore"); (call greet "xore" greeting: "Siema"); (let mut counter : Counter (call Counter::new 3)); (= counter (.next (.next counter))); (= (. counter step) 10); (= counter (.next counter)); (call print (. counter value)); (let mut grid : [[i32; 3]; 2] [[0; 3]; 2]); (= (index (index grid 1) 2) 42); (call print (index (index grid 1) 2)); (let mut sum : u32 0); (for b (..= 0 255) { (let byte : u8 (as b u8)); (if ((== (% byte 2) 0) { continue; })); (if ((> byte 200) { break; })); (+= sum (as byte u32)); }); (call print sum); (call print (<< 1 (as 40 u8))); (call print (/ (- 17) 5)); (call print (% (- 17) 5)); (call print (as 300.7 u8)); (call print (as (- 5.5) i32)); (call print (as (as 65 u8) char)); (call print (|> 10 (call clamp 0 LIMIT))); (call print (** 2.0 (- 2))); (let items : [i32; 3] [1 2 3]); (let index : usize 3); (call print (index items index)); 0 })
+--- stderr

@@ -1,0 +1,15 @@
+$ xore help
+--- exit: 0
+--- stdout
+xore 0.1.0 (LLVM *, selfhost)
+
+usage:
+  xore build <main.xore>   build a program (see `xore build --help`)
+  xore run <main.xore>     build and run a program
+  xore check <files...>    check the syntax of .xro/.xore/.xrh files
+  xore explain <code>      explain an error code, e.g. `xore explain E0101`
+  xore tokens <files...>   print the tokens of each file
+  xore ast <files...>      print the syntax tree of each file
+  xore modules <main.xore> print the modules a program loads
+  xore --version           print the version
+--- stderr

@@ -1,0 +1,67 @@
+$ xore analyze selfhost/tests/sema/items.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0409]: feature not supported yet
+--> selfhost/tests/sema/items.xore:3:4
+    |
+  2>
+  3> fn first_of<T>(items : [T]) -> T? = none;
+    |    ^^^^^^^^ generic functions are not supported by the compiler yet
+  4>
+    |
+= note: the parser understands the whole language, but code generation is still being built
+= docs: run xore explain E0409 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/items.xore:3:25
+    |
+  2>
+  3> fn first_of<T>(items : [T]) -> T? = none;
+    |                         ^ unknown type `T`
+  4>
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/items.xore:3:32
+    |
+  2>
+  3> fn first_of<T>(items : [T]) -> T? = none;
+    |                                ^ unknown type `T`
+  4>
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/items.xore:5:19
+    |
+  4>
+  5> const BAD : i32 = "text";
+    |                   ^^^^^^ expected `i32`, found `str`
+  6> const SELF : i32 = SELF + 1;
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/items.xore:6:7
+    |
+  5> const BAD : i32 = "text";
+  6> const SELF : i32 = SELF + 1;
+    |       ^^^^ this constant depends on itself
+  7>
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0407]: missing `main` function
+--> selfhost/tests/sema/items.xore:1:1
+    |
+  1> // Elementy: brak `main`, instrukcje poza funkcją, rzeczy jeszcze nieobsługiwane.
+    | ^ this file has no `main` function
+  2>
+    |
+= help: add: fn main() -> unit {}
+= docs: run xore explain E0407 for a detailed explanation
+
+error: could not compile `items` due to 6 previous errors

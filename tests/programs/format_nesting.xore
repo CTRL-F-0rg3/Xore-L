@@ -1,0 +1,20 @@
+// Test: napisy i znaki w środku `{...}` napisu `f"..."` (także zagnieżdżone `f"..."`).
+fn join(parts : [str], separator : str) -> str {
+    let mut result : str = "";
+    for index in 0..parts.len() {
+        if index > 0 {
+            result = f"{result}{separator}";
+        }
+        result = f"{result}{parts[index]}";
+    }
+    result
+}
+
+fn main() -> unit {
+    let names : [str] = ["ala", "ola"];
+    print(f"lista: {join(names, ", ")}");
+    print(f"klamry w napisie: {join(names, "}{")}");
+    print(f"znak: {'"'} i {'}'}");
+    print(f"zagniezdzone: {f"<{join(names, "|")}>"}");
+    print(f"ucieczka: {"a\"b"} \{dosłownie\}");
+}

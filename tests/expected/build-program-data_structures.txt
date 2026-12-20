@@ -1,0 +1,11 @@
+$ xore build tests/programs/data_structures.xore --out-dir OUT/program-data_structures
+--- exit: 0
+--- stdout
+   Compiling data_structures
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling data_structures (x86_64-pc-linux-gnu)
+     Created OUT/program-data_structures/data_structures
+    Finished
+--- stderr

@@ -1,0 +1,4 @@
+$ xore analyze examples/enums/main.xore
+--- exit: 0
+--- stdout
+--- stderr

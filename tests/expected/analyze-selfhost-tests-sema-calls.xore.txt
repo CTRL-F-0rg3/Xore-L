@@ -1,0 +1,225 @@
+$ xore analyze selfhost/tests/sema/calls.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0406]: impure call in a pure function
+--> selfhost/tests/sema/calls.xore:19:5
+    |
+ 17>
+ 18> pure fn double(x : i32) -> i32 {
+    |         ------ `double` is declared `pure` here
+ 19>     print(x);
+    |     ^^^^^^^^ `print` is not `pure`
+ 20>     x * 2
+    |
+= docs: run xore explain E0406 for a detailed explanation
+
+error[E0311]: error used in a function that cannot fail
+--> selfhost/tests/sema/calls.xore:31:19
+    |
+ 29>
+ 30> fn no_errors(x : i32) -> i32 {
+    |    --------- `no_errors` has no error type
+ 31>     let y : i32 = divide(x, 2)?;
+    |                   ^^^^^^^^^^^^^ `?` can only be used in a function that can fail
+ 32>     fail "nope";
+    |
+= help: add an error type to the function: `-> T ! str`
+= docs: run xore explain E0311 for a detailed explanation
+
+error[E0311]: error used in a function that cannot fail
+--> selfhost/tests/sema/calls.xore:32:5
+    |
+ 29>
+ 30> fn no_errors(x : i32) -> i32 {
+    |    --------- `no_errors` has no error type
+ 31>     let y : i32 = divide(x, 2)?;
+ 32>     fail "nope";
+    |     ^^^^^^^^^^^ `fail` can only be used in a function that can fail
+ 33> }
+    |
+= help: add an error type to the function: `-> T ! str`
+= docs: run xore explain E0311 for a detailed explanation
+
+error[E0411]: invalid argument name
+--> selfhost/tests/sema/calls.xore:36:18
+    |
+ 35> fn main() -> unit {
+ 36>     greet("Ala", greting: "Hej");
+    |                  ^^^^^^^ `greet` has no parameter `greting`
+ 37>     greet("Ala", name: "Ola");
+    |
+= help: did you mean greeting
+= docs: run xore explain E0411 for a detailed explanation
+
+error[E0411]: invalid argument name
+--> selfhost/tests/sema/calls.xore:37:18
+    |
+ 36>     greet("Ala", greting: "Hej");
+ 37>     greet("Ala", name: "Ola");
+    |                  ^^^^ parameter `name` already has a value
+ 38>     greet(greeting: "Hej");
+    |
+= docs: run xore explain E0411 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/calls.xore:38:5
+    |
+ 37>     greet("Ala", name: "Ola");
+ 38>     greet(greeting: "Hej");
+    |     ^^^^^^^^^^^^^^^^^^^^^^ missing argument for parameter `name` of `greet`
+ 39>     let count : i32 = 0;
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/calls.xore:40:10
+    |
+ 39>     let count : i32 = 0;
+ 40>     bump(count);
+    |          ^^^^^ `count` is not `mut`, so it cannot be passed to `mut counter`
+ 41>     bump(5);
+    |
+= help: declare it as mutable: let mut count : ...
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/calls.xore:41:10
+    |
+ 40>     bump(count);
+ 41>     bump(5);
+    |          ^ `mut counter` needs a variable, not a temporary value
+ 42>     let mut n : i32 = 1;
+    |
+= help: store the value in a `let mut` variable first and pass that variable
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/calls.xore:43:13
+    |
+ 42>     let mut n : i32 = 1;
+ 43>     pair(n, n);
+    |          - while `mut a` may change it here
+    |             ^ `n` is used here too
+ 44>     let c : Counter = Counter::new();
+    |
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/calls.xore:45:5
+    |
+ 44>     let c : Counter = Counter::new();
+ 45>     c.bump(1);
+    |     ^ `c` is not `mut`, so it cannot be passed to `mut self`
+ 46>     c.reset();
+    |
+= help: declare it as mutable: let mut c : ...
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0308]: no such method
+--> selfhost/tests/sema/calls.xore:46:7
+    |
+ 45>     c.bump(1);
+ 46>     c.reset();
+    |       ^^^^^ `Counter` has no method `reset`
+ 47>     print(c.get(5));
+    |
+= docs: run xore explain E0308 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/calls.xore:47:17
+    |
+ 46>     c.reset();
+ 47>     print(c.get(5));
+    |                 ^ `get` takes 1 argument(s), this one is extra
+ 48>     let x : i32 = divide(4, 2);
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0310]: unhandled error
+--> selfhost/tests/sema/calls.xore:48:19
+    |
+ 47>     print(c.get(5));
+ 48>     let x : i32 = divide(4, 2);
+    |                   ^^^^^^^^^^^^ this can fail: it is `i32 ! str`, not `i32`
+ 49>     let y : i32 = divide(4, 0) catch "zero";
+    |
+= help: pass the error on with `?`, or give a fallback value with `catch`
+= docs: run xore explain E0310 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/calls.xore:49:38
+    |
+ 48>     let x : i32 = divide(4, 2);
+ 49>     let y : i32 = divide(4, 0) catch "zero";
+    |                                      ^^^^^^ expected `i32`, found `str`
+ 50>     let z : i32 = divide(4, 1) catch 0;
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/calls.xore:53:5
+    |
+ 52>     let list : [i32] = [1, 2];
+ 53>     list.push(3);
+    |     ^^^^ `push` changes `list`, but it is not `mut`
+ 54>     let mut grow : [i32] = [];
+    |
+= help: declare it as mutable: let mut list : ...
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/calls.xore:55:15
+    |
+ 54>     let mut grow : [i32] = [];
+ 55>     grow.push("x");
+    |               ^^^ expected `i32`, found `str`
+ 56>     grow.insert(1);
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0308]: no such method
+--> selfhost/tests/sema/calls.xore:56:10
+    |
+ 55>     grow.push("x");
+ 56>     grow.insert(1);
+    |          ^^^^^^ lists have no method `insert`
+ 57>     print(grow.len(1));
+    |
+= note: list methods: `len()`, `push(x)`, `pop()`, `clone()`
+= docs: run xore explain E0308 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/calls.xore:57:11
+    |
+ 56>     grow.insert(1);
+ 57>     print(grow.len(1));
+    |           ^^^^^^^^^^^ `len` takes 0 argument(s), found 1
+ 58>     let text : str = "abc";
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0308]: no such method
+--> selfhost/tests/sema/calls.xore:59:16
+    |
+ 58>     let text : str = "abc";
+ 59>     print(text.size());
+    |                ^^^^ `str` has no method `size`
+ 60>     print(text[0..10]);
+    |
+= docs: run xore explain E0308 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/calls.xore:61:11
+    |
+ 60>     print(text[0..10]);
+ 61>     print(len(text));
+    |           ^^^ cannot find `len` in this scope
+ 62> }
+    |
+= help: a name with a similar spelling exists: n
+= docs: run xore explain E0203 for a detailed explanation
+
+error: could not compile `calls` due to 20 previous errors

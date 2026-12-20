@@ -1,5 +1,5 @@
 // Punkt wejścia programu — kod, który system (albo sprzęt) uruchamia jako pierwszy.
-// Odpowiednik crates/xore_codegen/src/entry.rs.
+// Odpowiednik bootstrap/rust/crates/xore_codegen/src/entry.rs.
 //
 // Program dla systemu (`--emit exe`):
 //     int main(argc, argv) { zapamiętaj argumenty; wywołaj app.main; zamień wynik na kod wyjścia }

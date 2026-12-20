@@ -1,0 +1,24 @@
+$ xore explain E0300
+--- exit: 0
+--- stdout
+E0300: mismatched types
+
+A value was used where a different type was expected, and xore has no
+implicit conversion between the two.
+
+Erroneous code
+    let x : i32 = "123";      // expected `i32`, found `str`
+    let y : f64 = 1;          // expected `f64`, found an integer
+
+Why this happens
+    xore never converts types implicitly. Every conversion is written in the
+    code, so it can be read, searched for and reviewed.
+
+How to fix
+    let x : i32 = 123;
+    let y : f64 = 1.0;
+    let z : f64 = x as f64;   // explicit conversion
+
+See also
+    E0304 (invalid cast), E0301 (missing type annotation)
+--- stderr

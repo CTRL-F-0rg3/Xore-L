@@ -1,0 +1,20 @@
+$ xore explain E0103
+--- exit: 0
+--- stdout
+E0103: missing parameter type
+
+A function parameter has no type.
+
+Erroneous code
+    fn add(a, b : i32) -> i32 = a + b;
+
+Why this happens
+    Every parameter declares its type as `name : Type`. Only `self` in
+    methods has an implicit type.
+
+How to fix
+    fn add(a : i32, b : i32) -> i32 = a + b;
+
+See also
+    E0102 (missing return type)
+--- stderr

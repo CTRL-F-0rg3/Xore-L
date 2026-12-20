@@ -1,0 +1,12 @@
+$ xore ast examples/hello/main.xore
+--- exit: 0
+--- stdout
+(use import core::math)
+(struct Point (x : f64) (y : f64))
+(impl Point
+    (fn public length (self) -> f64 = (call math::sqrt (+ (* (. self x) (. self x)) (* (. self y) (. self y)))))
+)
+(fn fib (| (0) -> u64 = 0) (| (1) -> u64 = 1) (| (n : u64) -> u64 = (+ (call fib (- n 1)) (call fib (- n 2)))))
+(fn divide (a : f64, b : f64) -> f64 ! str { (if ((== b 0.0) { (fail "division by zero"); })); (/ a b) })
+(fn main () -> unit ! str { (call print "Witaj w xore!"); (call print (+ 0.1 0.2)); (call print (call math::sqrt 2.0)); (call print math::PI); (let p : Point (new Point (x 3.0) (y 4.0))); (call print (.length p)); (for i (.. 0 10) { (call print (call fib (as i u64))); }); (let ok : f64 (? (call divide 10.0 4.0))); (call print ok); (let fallback : f64 (catch (call divide 1.0 0.0) (- 1.0))); (call print fallback); (call print 'ż'); (call print (** 2 10)); (? (call divide 1.0 0.0)); (call print "not reached"); })
+--- stderr

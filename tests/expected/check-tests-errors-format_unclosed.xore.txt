@@ -1,0 +1,16 @@
+$ xore check tests/errors/format_unclosed.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0107]: invalid format string
+--> tests/errors/format_unclosed.xore:4:13
+    |
+  3>     let x : i32 = 1;
+  4>     print(f"{x");
+    |             ^ this `{` is never closed
+  5> }
+    |
+= help: close the value with `}`, or write `\{` for the brace itself
+= docs: run xore explain E0107 for a detailed explanation
+
+error: could not compile `format_unclosed` due to 1 previous error

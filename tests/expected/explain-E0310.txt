@@ -1,0 +1,23 @@
+$ xore explain E0310
+--- exit: 0
+--- stdout
+E0310: unhandled error
+
+A function that can fail was called, but its error is not handled.
+
+Erroneous code
+    fn divide(a : f64, b : f64) -> f64 ! str { ... }
+    let x : f64 = divide(1.0, 0.0);
+
+Why this happens
+    The result of a function with `! Error` is either a value or an error.
+    Before the value can be used, decide what happens on error: pass it on
+    with `?`, replace it with `catch`, or handle it with `where ... else`.
+
+How to fix
+    let x : f64 = divide(1.0, 0.0)?;           // pass the error on
+    let y : f64 = divide(1.0, 0.0) catch 0.0;  // or use a fallback value
+
+See also
+    E0311 (error used in a function that cannot fail)
+--- stderr

@@ -1,0 +1,11 @@
+$ xore modules selfhost/tests/sema/ownership.xore
+--- exit: 0
+--- stdout
+library selfhost/tests/sema/lib
+library /home/ctrl/project/xore-lang/lib
+module ownership source crate selfhost/tests/sema/ownership.xore
+module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
+module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
+module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
+module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
+--- stderr

@@ -1,0 +1,48 @@
+$ xore ast selfhost/tests/errors/format.xore
+--- exit: 1
+--- stdout
+(fn main () -> unit { (let s : str (f "a " x " b  c  d  e")); (let t : str (f "open ")); (let u : str (f "{literal} " (.b a 1))); })
+--- stderr
+error[E0107]: invalid format string
+--> selfhost/tests/errors/format.xore:2:29
+    |
+  1> fn main() -> unit {
+  2>     let s : str = f"a {x} b {} c {y + } d } e";
+    |                             ^^ expected a value inside `{}`
+  3>     let t : str = f"open {x";
+    |
+= help: write the braces themselves as `\{\}`
+= docs: run xore explain E0107 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/format.xore:2:39
+    |
+  1> fn main() -> unit {
+  2>     let s : str = f"a {x} b {} c {y + } d } e";
+    |                                       ^ expected an expression, found end of file
+  3>     let t : str = f"open {x";
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0107]: invalid format string
+--> selfhost/tests/errors/format.xore:2:43
+    |
+  1> fn main() -> unit {
+  2>     let s : str = f"a {x} b {} c {y + } d } e";
+    |                                           ^ this `}` has no matching `{`
+  3>     let t : str = f"open {x";
+    |
+= help: write the brace itself with a backslash: \}
+= docs: run xore explain E0107 for a detailed explanation
+
+error[E0107]: invalid format string
+--> selfhost/tests/errors/format.xore:3:26
+    |
+  2>     let s : str = f"a {x} b {} c {y + } d } e";
+  3>     let t : str = f"open {x";
+    |                          ^ this `{` is never closed
+  4>     let u : str = f"\{literal\} {a.b(1)}";
+    |
+= help: close the value with `}`, or write `\{` for the brace itself
+= docs: run xore explain E0107 for a detailed explanation
+

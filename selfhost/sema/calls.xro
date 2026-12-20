@@ -1,5 +1,5 @@
 // Wywołania funkcji i metod, wbudowany `print`, warianty enumów, struktury, pola i tablice.
-// Odpowiednik crates/xore_sema/src/check/call.rs.
+// Odpowiednik bootstrap/rust/crates/xore_sema/src/check/call.rs.
 
 use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::loader::loader::Loader;

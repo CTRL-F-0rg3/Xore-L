@@ -1,0 +1,5 @@
+$ xore check lib/std/fs.xro
+--- exit: 0
+--- stdout
+    Checked 1 file(s)
+--- stderr

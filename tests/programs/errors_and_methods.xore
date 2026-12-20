@@ -1,0 +1,91 @@
+// Test: `!`/`?`/`catch`/`fail`, metody z `mut self`, `while`/`break`/`continue`, rzutowania, znaki,
+// porównywanie napisów w `f"..."`. Ostatnie `?` kończy `main` błędem (kod wyjścia 1).
+const LIMIT : i32 = 5;
+
+struct Counter {
+    count : i64,
+    history : [i64],
+}
+
+impl Counter {
+    fn new() -> Counter = Counter { count: 0, history: [] };
+
+    fn bump(mut self, by : i64) -> unit {
+        self.count += by;
+        self.history.push(self.count);
+    }
+
+    fn total(self) -> i64 = self.count;
+}
+
+fn parse_digit(c : char) -> i32 ! str {
+    if c < '0' or c > '9' {
+        fail f"not a digit: {c}";
+    }
+    (c as i32) - ('0' as i32)
+}
+
+fn parse_number(text : str) -> i32 ! str {
+    let mut value : i32 = 0;
+    for index in 0..text.len() {
+        let digit : i32 = parse_digit(text[index] as char)?;
+        value = value * 10 + digit;
+    }
+    value
+}
+
+fn first_even(values : [i32]) -> i32? {
+    let mut index : usize = 0;
+    while index < values.len() {
+        if values[index] % 2 == 0 {
+            return some(values[index]);
+        }
+        index += 1;
+    }
+    none
+}
+
+fn main() -> unit ! str {
+    let mut counter : Counter = Counter::new();
+    for step in 1..=LIMIT {
+        counter.bump(step as i64);
+    }
+    print(f"total {counter.total()} history {counter.history.len()} last {counter.history[4]}");
+
+    print(f"parsed {parse_number("1234")?}");
+    let bad : i32 = parse_number("12x4") catch -1;
+    print(f"bad {bad}");
+
+    let even : i32 = first_even([1, 3, 8, 5]) ?? 0;
+    let none_even : i32 = first_even([1, 3]) ?? -7;
+    print(f"even {even} {none_even}");
+
+    let mut n : i32 = 0;
+    while true {
+        n += 1;
+        if n == 3 {
+            continue;
+        }
+        if n > 6 {
+            break;
+        }
+    }
+    print(f"n {n}");
+
+    let x : i32 = 10;
+    let x : i32 = x * 2;
+    print(f"shadow {x}");
+
+    let big : u8 = 250;
+    let wrapped : u8 = big + 3 as u8;
+    print(f"u8 {wrapped}");
+    let f : f64 = 7.0 / 2.0;
+    print(f"{f} {f as i32} {-7 / 2} {-7 % 2} {2 ** 10}");
+    let flags : u32 = (0b1010 & 0b0110) | (1 << 4);
+    print(f"flags {flags}");
+    let letter : char = 'ż';
+    print(f"char {letter} {letter as u32}");
+    print(f"cmp {"abc" < "abd"} {"abc" == "abc"}");
+    parse_number("9z")?;
+    print("not reached");
+}

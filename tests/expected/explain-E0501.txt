@@ -1,0 +1,20 @@
+$ xore explain E0501
+--- exit: 0
+--- stdout
+E0501: code generation failed
+
+LLVM could not generate machine code for the requested target.
+
+Erroneous code
+    // xore build main.xore --target unknown-cpu-none
+
+Why this happens
+    The target triple must name an architecture LLVM was built with, e.g.
+    `x86_64-linux-gnu`, `aarch64-linux-gnu` or `riscv64-unknown-elf`.
+
+How to fix
+    // xore build main.xore --target aarch64-linux-gnu
+
+See also
+    E0500 (linking failed)
+--- stderr

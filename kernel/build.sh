@@ -5,7 +5,7 @@
 #         kernel/build.sh run       — to samo i uruchomienie w QEMU (BIOS; port szeregowy na terminalu)
 #         kernel/build.sh run-uefi  — uruchomienie w QEMU z UEFI (OVMF z $OVMF albo edk2)
 #
-# Potrzebne: cargo (kompilator xore), clang, ld.lld, xorriso, limine, qemu-system-x86_64.
+# Potrzebne: kompilator xore (selfhost; zbuduje go ./bootstrap.sh, jeśli go nie ma), clang, ld.lld, xorriso, limine, qemu-system-x86_64.
 # Pliki Limine bierzemy z /usr/share/limine (albo z $LIMINE_DIR).
 set -euo pipefail
 kernel="$(cd "$(dirname "$0")" && pwd)"
@@ -21,8 +21,10 @@ clang -c -emit-llvm -O2 -ffreestanding -fno-stack-protector -fno-stack-check -fP
     "$kernel/lib/limine/limine.c" -o "$kernel/lib/limine/lib.xrb"
 
 # 2. Jądro: xore → .elf bez systemu, połączony według linker.ld.
-(cd "$root" && cargo build --release --quiet)
-"$root/target/release/xore" build "$kernel/main.xore" --emit elf \
+#    Kompilator: $XORE albo selfhost z ./bootstrap.sh.
+xore="${XORE:-$root/selfhost/build/xore}"
+[ -x "$xore" ] || "$root/bootstrap.sh" --quick
+"$xore" build "$kernel/main.xore" --emit elf \
     --linker-script "$kernel/linker.ld" -o "$build/kernel.elf"
 
 # 3. Obraz płyty: jądro, konfiguracja i pliki Limine (BIOS i UEFI).

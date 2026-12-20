@@ -1,5 +1,5 @@
 // Ostatni krok budowania: z pliku obiektowego robimy plik wykonywalny.
-// Odpowiednik crates/xore_link/src/lib.rs.
+// Odpowiednik bootstrap/rust/crates/xore_link/src/lib.rs.
 //
 //     program (exe)  kompilator C systemu (`cc`/`clang`) — dołącza bibliotekę C
 //     `.elf`         `ld.lld -nostdlib -static -e _start` — bez systemu i libc

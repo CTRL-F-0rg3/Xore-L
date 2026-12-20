@@ -1,0 +1,21 @@
+$ xore explain E0401
+--- exit: 0
+--- stdout
+E0401: invalid assignment target
+
+The left side of `=` is not something that can be assigned to.
+
+Erroneous code
+    1 = x;
+    f() = 2;
+
+Why this happens
+    Only variables, their fields (`p.x`) and array elements (`a[i]`) can be
+    assigned.
+
+How to fix
+    x = 1;
+
+See also
+    E0400 (assignment to immutable variable)
+--- stderr

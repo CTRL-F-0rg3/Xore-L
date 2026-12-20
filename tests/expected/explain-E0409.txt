@@ -1,0 +1,20 @@
+$ xore explain E0409
+--- exit: 0
+--- stdout
+E0409: feature not supported yet
+
+The program uses a part of the language that the compiler cannot translate
+yet.
+
+Erroneous code
+    fn first_of<T>(items : [T]) -> T? { ... }    // generics are not compiled yet
+
+Why this happens
+    The xore syntax is larger than what the code generator supports today.
+    The parser accepts the whole language, but generics, traits, closures,
+    enums, optionals, tuples, maps, async and currying are not translated to
+    machine code yet.
+
+How to fix
+    fn first_i32(items : [i32; 3]) -> i32 = items[0];
+--- stderr

@@ -1,0 +1,21 @@
+$ xore explain E0007
+--- exit: 0
+--- stdout
+E0007: number literal too large
+
+An integer literal does not fit in 128 bits.
+
+Erroneous code
+    let big : u128 = 999_999_999_999_999_999_999_999_999_999_999_999_999;
+
+Why this happens
+    Integer literals are read as unsigned 128-bit numbers, so the largest
+    literal is 2^128 - 1 (340282366920938463463374607431768211455). No
+    integer type can hold a larger value.
+
+How to fix
+    let big : f64 = 1.0e39;    // use a floating point number for huge values
+
+See also
+    E0006 (invalid number literal)
+--- stderr

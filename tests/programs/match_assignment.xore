@@ -1,0 +1,25 @@
+// Test: przypisanie jako ramię `match` (`wzorzec => x += 1,`).
+enum Event {
+    Add(i64),
+    Reset,
+    Rename(str),
+}
+
+fn main() -> unit {
+    let mut total : i64 = 0;
+    let mut name : str = "start";
+    let mut values : [i64] = [0, 0];
+    for event in [Event::Add(5), Event::Add(7), Event::Rename("next"), Event::Reset, Event::Add(1)] {
+        match event {
+            Event::Add(amount) => total += amount,
+            Event::Reset => total = 0,
+            Event::Rename(new_name) => name = new_name,
+        }
+    }
+    let maybe : i64? = some(3);
+    match maybe {
+        some(v) => values[1] = v * 10,
+        none => {}
+    }
+    print(f"{total} {name} {values[1]}");
+}

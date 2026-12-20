@@ -1,6 +1,6 @@
 // Etapy analizy przed sprawdzaniem ciał funkcji: rejestracja elementów, importy,
 // sygnatury, metody z `impl`, a na końcu `main` i funkcje specjalne `std`.
-// Odpowiednik crates/xore_sema/src/collect.rs.
+// Odpowiednik bootstrap/rust/crates/xore_sema/src/collect.rs.
 
 use crate::diagnostics::diagnostic;
 use crate::diagnostics::diagnostic::{Diagnostic, Span};

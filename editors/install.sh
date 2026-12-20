@@ -61,12 +61,12 @@ uses_lazy() {
 }
 
 if [ "$MODE" = uninstall ]; then
-    if [ -f "$LAZY_SPEC" ] && head -n 1 "$LAZY_SPEC" | grep -qF "$LAZY_MARKER"; then
+    if [ -f "$LAZY_SPEC" ] && head -n 1 "$LAZY_SPEC" | grep -qF -e "$LAZY_MARKER"; then
         rm -f "$LAZY_SPEC"
         step Removed "lazy.nvim spec ($LAZY_SPEC)"
     fi
 elif has nvim && uses_lazy; then
-    if [ -f "$LAZY_SPEC" ] && ! head -n 1 "$LAZY_SPEC" | grep -qF "$LAZY_MARKER"; then
+    if [ -f "$LAZY_SPEC" ] && ! head -n 1 "$LAZY_SPEC" | grep -qF -e "$LAZY_MARKER"; then
         echo "warning: $LAZY_SPEC exists and was not written by xore; leaving it alone" >&2
     else
         cat > "$LAZY_SPEC" <<LUA

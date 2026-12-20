@@ -1,0 +1,7 @@
+// Błąd: komunikat musi nazwać token `_` (a nie `?`).
+fn main() -> unit {
+    let a : i32 = match 1 {
+        1 => 5
+        _ => 6,
+    };
+}

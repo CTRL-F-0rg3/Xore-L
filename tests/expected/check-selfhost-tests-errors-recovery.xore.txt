@@ -1,0 +1,130 @@
+$ xore check selfhost/tests/errors/recovery.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0102]: missing return type
+--> selfhost/tests/errors/recovery.xore:1:26
+    |
+  1> fn missing_arrow(a : i32) { a }
+    |    ------------- function `missing_arrow` has no return type
+    |                          ^ expected `-> Type` here
+  2> fn no_type(a, b : i32) -> i32 = a + b;
+    |
+= help: if it returns nothing, write: -> unit
+= docs: run xore explain E0102 for a detailed explanation
+
+error[E0103]: missing parameter type
+--> selfhost/tests/errors/recovery.xore:2:12
+    |
+  1> fn missing_arrow(a : i32) { a }
+  2> fn no_type(a, b : i32) -> i32 = a + b;
+    |            ^ parameter `a` has no type
+  3> struct Point { x : f64 y : f64 }
+    |
+= help: declare its type: a : Type
+= docs: run xore explain E0103 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:3:24
+    |
+  2> fn no_type(a, b : i32) -> i32 = a + b;
+  3> struct Point { x : f64 y : f64 }
+    |              - to close this `{`
+    |                        ^ expected `}`, found identifier `y`
+  4> fn body() -> unit {
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:3:32
+    |
+  2> fn no_type(a, b : i32) -> i32 = a + b;
+  3> struct Point { x : f64 y : f64 }
+    |                                ^ expected an expression, found `}`
+  4> fn body() -> unit {
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:5:19
+    |
+  4> fn body() -> unit {
+  5>     let x : i32 = ;
+    |                   ^ expected an expression, found `;`
+  6>     let y : i32 = 1
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0101]: missing semicolon
+--> selfhost/tests/errors/recovery.xore:6:20
+    |
+  5>     let x : i32 = ;
+  6>     let y : i32 = 1
+    |                    ^ expected `;` here
+  7>     let z : [i32] = [1, 2;
+    |
+= help: end the statement with `;`
+= docs: run xore explain E0101 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:15:1
+    |
+ 14> use something;
+ 15> #weird <"x">;
+    | ^^^^^^ expected an expression, found directive `#weird`
+ 16> public 5;
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:16:1
+    |
+ 15> #weird <"x">;
+ 16> public 5;
+    | ^^^^^^ expected an expression, found keyword `public`
+ 17> fn generic() -> Map<str, Vec<i32>> = a < b > c;
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:17:1
+    |
+ 16> public 5;
+ 17> fn generic() -> Map<str, Vec<i32>> = a < b > c;
+    | ^^ expected an expression, found keyword `fn`
+ 18> fn ok() -> i32 = 1;
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:18:1
+    |
+ 17> fn generic() -> Map<str, Vec<i32>> = a < b > c;
+ 18> fn ok() -> i32 = 1;
+    | ^^ expected an expression, found keyword `fn`
+ 19> impl X for (A, B) { fn f() -> unit; }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/recovery.xore:19:1
+    |
+ 18> fn ok() -> i32 = 1;
+ 19> impl X for (A, B) { fn f() -> unit; }
+    | ^^^^ expected an expression, found keyword `impl`
+ 20> fn last(
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0105]: unclosed delimiter
+--> selfhost/tests/errors/recovery.xore:4:19
+    |
+  3> struct Point { x : f64 y : f64 }
+  4> fn body() -> unit {
+    |                   ^ this `{` is never closed
+  5>     let x : i32 = ;
+    |
+= help: add `}` where it should end
+= docs: run xore explain E0105 for a detailed explanation
+
+error: could not compile `recovery` due to 12 previous errors

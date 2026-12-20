@@ -1,0 +1,8 @@
+// Błąd: ramię z przypisaniem ma typ `unit`, więc nie może dać wartości `i32`.
+fn main() -> unit {
+    let mut x : i32 = 0;
+    let y : i32 = match 1 {
+        1 => x = 1,
+        _ => 2,
+    };
+}

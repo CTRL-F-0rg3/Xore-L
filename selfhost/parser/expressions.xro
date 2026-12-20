@@ -1,4 +1,4 @@
-// Wyrażenia. Odpowiednik crates/xore_parser/src/expressions.rs.
+// Wyrażenia. Odpowiednik bootstrap/rust/crates/xore_parser/src/expressions.rs.
 //
 // Priorytety operatorów, od najsłabiej do najmocniej wiążącego:
 //
@@ -31,8 +31,8 @@ use crate::parser::patterns;
 use crate::parser::statements;
 use crate::parser::types;
 use crate::syntax::ast::{
-    Argument, BinaryOp, BlockId, ExprId, ExprKind, FieldInit, Ident, IfBranch, MapEntry, MatchArm, MethodCall,
-    Param, ParamMode, Path, PathSegment, PatternId, TypeId, UnaryOp,
+    Argument, BinaryOp, Block, BlockId, ExprId, ExprKind, FieldInit, Ident, IfBranch, MapEntry, MatchArm,
+    MethodCall, Param, ParamMode, Path, PathSegment, PatternId, Stmt, StmtKind, TypeId, UnaryOp,
 };
 
 const PIPE : u8 = 1;
@@ -649,12 +649,14 @@ fn parse_match(mut p : Parser) -> ExprId ! Reported {
     let mut arms : [MatchArm] = [];
     while not parser::at(p, TokenKind::RBrace) and not parser::at_eof(p) {
         let arm : MatchArm = parse_match_arm(p)?;
-        let body_is_block : bool = is_block(p, arm.body);
+        // Tylko prawdziwy blok `{ ... }` (nie przypisanie zamienione w blok) pozwala pominąć `,`.
+        let body_is_block : bool = is_block(p, arm.body) and p.text[p.ast.exprs[arm.body].start] == '{' as u8;
         arms.push(arm);
 
-        // Przecinek oddziela ramiona; po bloku `{ ... }` można go pominąć.
+        // Przecinek oddziela ramiona; po bloku `{ ... }` można go pominąć. Brak przecinka zgłaszamy
+        // i czytamy dalej, jakby był — inaczej jedna literówka dawała serię błędów w dalszym kodzie.
         if not parser::eat(p, TokenKind::Comma) and not body_is_block and not parser::at(p, TokenKind::RBrace) {
-            fail parser::unexpected(p, "`,` between match arms");
+            parser::unexpected(p, "`,` between match arms");
         }
     }
     parser::expect_closing(p, TokenKind::RBrace, open)?;
@@ -677,7 +679,22 @@ fn parse_match_arm(mut p : Parser) -> MatchArm ! Reported {
         guard = some(parse_expr(p)?);
     }
     parser::expect_arrow(p)?; // `=>` albo `->`
-    let body : ExprId = parse_expr(p)?;
+    let body_start : usize = parser::start(p);
+    let mut body : ExprId = parse_expr(p)?;
+
+    // Przypisanie jako ramię: `some(v) => total += v,` znaczy to samo co `some(v) => { total += v; }`.
+    // Przypisanie to instrukcja, więc ramię staje się blokiem z tą jedną instrukcją (typ `unit`).
+    match statements::assign_operator(parser::kind(p)) {
+        some(op) => {
+            parser::bump(p);
+            let value : ExprId = parse_expr(p)?;
+            let end : usize = parser::previous_end(p);
+            let assignment : Stmt = Stmt { kind: StmtKind::Assign(body, op, value), start: body_start, end };
+            let block : BlockId = p.ast.add_block(Block { statements: [assignment], tail: none, start: body_start, end });
+            body = p.ast.add_expr(ExprKind::Block(block), body_start, end);
+        }
+        none => {}
+    }
     MatchArm { pattern, guard, body }
 }
 

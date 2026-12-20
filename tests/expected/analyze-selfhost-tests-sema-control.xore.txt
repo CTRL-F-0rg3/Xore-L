@@ -1,0 +1,261 @@
+$ xore analyze selfhost/tests/sema/control.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0404]: non-exhaustive match
+--> selfhost/tests/sema/control.xore:5:33
+    |
+  4>
+  5> fn area(shape : Shape) -> f64 = match shape {
+    |                                 ^^^^^^^^^^^^^ not handled: Shape::Dot
+  6>     Shape::Circle(r) => 3.14 * r * r,
+    |
+= help: add the missing variants, or a last arm that catches the rest: _ => ...
+= docs: run xore explain E0404 for a detailed explanation
+
+error[E0404]: non-exhaustive match
+--> selfhost/tests/sema/control.xore:10:27
+    |
+  9>
+ 10> fn sign(n : i32) -> str = match n {
+    |                           ^^^^^^^^^ not every value is handled
+ 11>     0 => "zero",
+    |
+= help: add a last arm that catches the rest: _ => ...
+= docs: run xore explain E0404 for a detailed explanation
+
+error[E0404]: non-exhaustive match
+--> selfhost/tests/sema/control.xore:15:28
+    |
+ 14>
+ 15> fn flag(b : bool) -> i32 = match b {
+    |                            ^^^^^^^^^ not every value is handled
+ 16>     true => 1,
+    |
+= help: add a last arm that catches the rest: _ => ...
+= docs: run xore explain E0404 for a detailed explanation
+
+error[E0404]: non-exhaustive match
+--> selfhost/tests/sema/control.xore:19:29
+    |
+ 18>
+ 19> fn maybe(x : i32?) -> i32 = match x {
+    |                             ^^^^^^^^^ not handled: none
+ 20>     some(v) => v,
+    |
+= help: add an arm for it, or a last arm that catches the rest: _ => ...
+= docs: run xore explain E0404 for a detailed explanation
+
+error[E0405]: `else` block does not leave the function
+--> selfhost/tests/sema/control.xore:29:54
+    |
+ 28> fn port(text : str)
+ 29>     where n : i32 = parse(text) else { print("bad"); }
+    |                                                      ^ this block can finish normally
+ 30>     -> i32
+    |
+= help: end it with `return ...;` or `fail ...;`
+= docs: run xore explain E0405 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/control.xore:35:16
+    |
+ 34>     if x > 0 {
+ 35>         return "positive";
+    |                ^^^^^^^^^^ expected `i32`, found `str`
+ 36>     }
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/control.xore:37:5
+    |
+ 36>     }
+ 37>     return;
+    |     ^^^^^^ this `return` has no value, but the function returns `i32`
+ 38> }
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0402]: `break` or `continue` outside a loop
+--> selfhost/tests/sema/control.xore:41:5
+    |
+ 40> fn main() -> unit {
+ 41>     break;
+    |     ^^^^^ `break` outside of a loop
+ 42>     continue;
+    |
+= docs: run xore explain E0402 for a detailed explanation
+
+error[E0402]: `break` or `continue` outside a loop
+--> selfhost/tests/sema/control.xore:42:5
+    |
+ 41>     break;
+ 42>     continue;
+    |     ^^^^^^^^ `continue` outside of a loop
+ 43>     let x : i32 = 1;
+    |
+= docs: run xore explain E0402 for a detailed explanation
+
+error[E0400]: assignment to immutable variable
+--> selfhost/tests/sema/control.xore:44:5
+    |
+ 43>     let x : i32 = 1;
+ 44>     x = 2;
+    |     ^ cannot assign to `x`, it is not `mut`
+ 45>     x += 1;
+    |
+= help: declare it as mutable: let mut x : ...
+= docs: run xore explain E0400 for a detailed explanation
+
+error[E0400]: assignment to immutable variable
+--> selfhost/tests/sema/control.xore:45:5
+    |
+ 44>     x = 2;
+ 45>     x += 1;
+    |     ^ cannot assign to `x`, it is not `mut`
+ 46>     5 = x;
+    |
+= help: declare it as mutable: let mut x : ...
+= docs: run xore explain E0400 for a detailed explanation
+
+error[E0401]: invalid assignment target
+--> selfhost/tests/sema/control.xore:46:5
+    |
+ 45>     x += 1;
+ 46>     5 = x;
+    |     ^ this cannot be assigned to
+ 47>     area(Shape::Dot) = 1.0;
+    |
+= note: only variables, fields (`p.x`) and array elements (`a[i]`) can be assigned
+= docs: run xore explain E0401 for a detailed explanation
+
+error[E0401]: invalid assignment target
+--> selfhost/tests/sema/control.xore:47:5
+    |
+ 46>     5 = x;
+ 47>     area(Shape::Dot) = 1.0;
+    |     ^^^^^^^^^^^^^^^^ this cannot be assigned to
+ 48>     let mut y : i32 = 0;
+    |
+= note: only variables, fields (`p.x`) and array elements (`a[i]`) can be assigned
+= docs: run xore explain E0401 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/control.xore:49:9
+    |
+ 48>     let mut y : i32 = 0;
+ 49>     y = "text";
+    |         ^^^^^^ expected `i32`, found `str`
+ 50>     y += 1.5;
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/control.xore:50:10
+    |
+ 49>     y = "text";
+ 50>     y += 1.5;
+    |          ^^^ expected `i32`, found `f64`
+ 51>     for i in 0..10 {
+    |
+= help: convert it explicitly: `... as i32`
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/control.xore:54:17
+    |
+ 53>     }
+ 54>     for item in 5 {}
+    |                 ^ cannot iterate over `i32`
+ 55>     let shape : Shape = Shape::Circle(1.0, 2.0);
+    |
+= note: `for` works with ranges (`0..10`), arrays and lists
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/control.xore:55:25
+    |
+ 54>     for item in 5 {}
+ 55>     let shape : Shape = Shape::Circle(1.0, 2.0);
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^ 2 given
+ 56>     let other : Shape = Shape::Triangle;
+    |
+= note: `Shape::Circle` holds 1 value
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/control.xore:56:32
+    |
+ 55>     let shape : Shape = Shape::Circle(1.0, 2.0);
+ 56>     let other : Shape = Shape::Triangle;
+    |                                ^^^^^^^^ `Shape` has no variant or function `Triangle`
+ 57>     match shape {
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/control.xore:58:9
+    |
+ 57>     match shape {
+ 58>         Shape::Circle(r, extra) => print(r),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^ `Shape::Circle` holds 1 value(s), the pattern has 2
+ 59>         Shape::Square => print(1),
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/control.xore:58:42
+    |
+ 57>     match shape {
+ 58>         Shape::Circle(r, extra) => print(r),
+    |                                          ^ cannot find `r` in this scope
+ 59>         Shape::Square => print(1),
+    |
+= help: a name with a similar spelling exists: x
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/control.xore:59:9
+    |
+ 58>         Shape::Circle(r, extra) => print(r),
+ 59>         Shape::Square => print(1),
+    |         ^^^^^^^^^^^^^ `Shape::Square` holds 1 value(s), the pattern has 0
+ 60>         Shape::Hexagon(s) => print(s),
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/control.xore:60:16
+    |
+ 59>         Shape::Square => print(1),
+ 60>         Shape::Hexagon(s) => print(s),
+    |                ^^^^^^^ `Shape` has no variant or function `Hexagon`
+ 61>         _ => print(0),
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/control.xore:60:9
+    |
+ 59>         Shape::Square => print(1),
+ 60>         Shape::Hexagon(s) => print(s),
+    |         ^^^^^^^^^^^^^^^^^ `Shape::Hexagon` is not an enum variant
+ 61>         _ => print(0),
+    |
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/control.xore:60:36
+    |
+ 59>         Shape::Square => print(1),
+ 60>         Shape::Hexagon(s) => print(s),
+    |                                    ^ cannot find `s` in this scope
+ 61>         _ => print(0),
+    |
+= help: a name with a similar spelling exists: x
+= docs: run xore explain E0203 for a detailed explanation
+
+error: could not compile `control` due to 24 previous errors

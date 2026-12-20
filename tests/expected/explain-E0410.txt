@@ -1,0 +1,27 @@
+$ xore explain E0410
+--- exit: 0
+--- stdout
+E0410: `std` is not available
+
+Code that needs the standard library is built for a target without an
+operating system (`.elf` or `.bin`).
+
+Erroneous code
+    // xore build main.xore --emit bin
+    fn main() -> i32 {
+        print("hi");      // printing needs an operating system
+        0
+    }
+
+Why this happens
+    Freestanding outputs (`.elf`, `.bin`) run without an operating system,
+    so only `core` is available. `std` (printing, files, process exit) needs
+    the operating system and is available only in normal executables.
+
+How to fix
+    // xore build main.xore --emit exe
+    fn main() -> i32 {
+        print("hi");
+        0
+    }
+--- stderr

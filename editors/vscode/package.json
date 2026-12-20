@@ -2,7 +2,7 @@
   "name": "xore",
   "displayName": "xore",
   "description": "Syntax highlighting and build errors for the xore programming language",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "xore-lang",
   "icon": "icons/xore-logo.png",
   "license": "MIT",

@@ -1,0 +1,11 @@
+$ xore build tests/programs/match_assignment.xore --out-dir OUT/program-match_assignment
+--- exit: 0
+--- stdout
+   Compiling match_assignment
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling match_assignment (x86_64-pc-linux-gnu)
+     Created OUT/program-match_assignment/match_assignment
+    Finished
+--- stderr

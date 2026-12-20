@@ -1,0 +1,23 @@
+$ xore explain E0500
+--- exit: 0
+--- stdout
+E0500: linking failed
+
+The system linker could not create the executable.
+
+Erroneous code
+    extern fn missing_function() -> i32;     // no library defines it
+
+Why this happens
+    After compiling, xore links the object file into an executable with the
+    system linker (`cc` for normal executables, `ld.lld` for `.elf` and
+    `.bin`). The linker output above shows what went wrong; usually an
+    `extern fn` has no definition.
+
+How to fix
+    // link only functions that exist in the C library or in your own code
+    extern fn abs(n : i32) -> i32;
+
+See also
+    E0501 (code generation failed)
+--- stderr

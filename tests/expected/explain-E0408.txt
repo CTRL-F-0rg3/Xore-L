@@ -1,0 +1,21 @@
+$ xore explain E0408
+--- exit: 0
+--- stdout
+E0408: invalid `main` signature
+
+`main` has parameters or an unsupported return type.
+
+Erroneous code
+    fn main(args : str) -> f64 {}
+
+Why this happens
+    `main` takes no parameters and returns `unit` or `i32` (the exit code),
+    optionally with an error type: `-> unit ! str`. An error returned from
+    `main` is printed and the program exits with code 1.
+
+How to fix
+    fn main() -> unit ! str {}
+
+See also
+    E0407 (missing `main` function)
+--- stderr

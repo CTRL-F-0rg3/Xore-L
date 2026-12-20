@@ -65,14 +65,18 @@ zostanie wypisany, a program zakończy się kodem 1.
 
 ## Instalacja
 
-Na Linuksie wystarczy jeden skrypt z katalogu głównego repozytorium (potrzebne są: Rust/`cargo`,
-LLVM, kompilator C do linkowania programów, a dla `.elf`/`.bin` — `ld.lld`):
+Na Linuksie wystarczy jeden skrypt z katalogu głównego repozytorium (potrzebne są: LLVM,
+`clang` — do zbudowania kompilatora, kompilator C do linkowania programów, a dla `.elf`/`.bin`
+— `ld.lld`):
 
 ```sh
 ./install.sh
 ```
 
-Skrypt buduje kompilator i instaluje go w `~/.local`:
+Skrypt buduje kompilator i instaluje go w `~/.local`. Kompilator `xore` jest napisany w xore;
+budowanie przechodzi przez bootstrap (`./bootstrap.sh`): clang robi pierwszą wersję
+z „ziarna” (kompilator zapisany jako LLVM bitcode), ta buduje samą siebie, a skrypt sprawdza,
+że kolejna kompilacja daje ten sam plik.
 
 | ścieżka | co to jest |
 |---|---|
@@ -91,7 +95,7 @@ do edytorów, które znajdzie w systemie (patrz niżej).
 | `--prefix /usr/local` | inny katalog instalacji (wtedy przez `sudo`) |
 | `--no-editors` | bez wtyczek do edytorów |
 | `--no-path` | bez zmian w plikach startowych powłoki |
-| `--selfhost` | także `xore-selfhost` — kompilator napisany w xore |
+| `--rust` | zainstaluj archiwalną pierwszą wersję kompilatora, w Rust (potrzebny `cargo`) |
 
 Odinstalowanie: `./uninstall.sh` (z tym samym `--prefix`). Biblioteki można też wskazać
 zmienną `XORE_LIB`, a kompilator C i linker — zmiennymi `XORE_CC` i `XORE_LD`.
@@ -172,20 +176,20 @@ Rodzaje wyników `--emit`:
 
 ## Kompilator napisany w xore
 
-W katalogu `selfhost/` jest drugi kompilator, napisany w samym xore. Ma te same polecenia
-`build` i `run`, te same opcje i daje te same pliki (bajt w bajt) co `xore`. Kompiluje
-też sam siebie.
+Kompilator `xore` jest napisany w samym xore (katalog `selfhost/`) i kompiluje sam siebie.
+`xore --version` pokazuje to dopiskiem `selfhost`. Pierwszą wersję robi clang z „ziarna”
+(`bootstrap/seed/xore.xrb` — kompilator zapisany jako LLVM bitcode):
 
 ```text
-./install.sh --selfhost                     # instaluje go jako xore-selfhost
-xore-selfhost build main.xore               # jak xore build
-xore-selfhost run main.xore -- argumenty    # jak xore run
-xore-selfhost build main.xore --emit elf,bin --linker-script linker.ld
+./bootstrap.sh            # ziarno → stage1 → stage2; stage1 = stage2 bajt w bajt
+selfhost/build/xore build main.xore         # gotowy kompilator, bez instalacji
+./bootstrap.sh --quick    # bez stage2 (szybciej, bez sprawdzenia)
+tests/run.sh              # testy kompilatora
 ```
 
-Bez instalacji: `cd selfhost && xore build main.xore`, a potem `selfhost/build/main build ...`.
-Kompilator w Rust zostaje — buduje pierwszą wersję selfhosta i służy do porównań
-(`selfhost/compare.sh build`).
+Pierwsza wersja kompilatora, napisana w Rust, leży w archiwum `bootstrap/rust/`
+(`./bootstrap.sh --from-rust` buduje selfhosta od niej, gdyby ziarna zabrakło).
+Jak zmieniać kompilator i go testować — rozdział „Rozwój kompilatora”.
 
 ## Jak wyglądają błędy
 
@@ -336,6 +340,31 @@ xore
 true
 ```
 
+## Porównywanie napisów
+
+Napisy porównuje się wszystkimi operatorami porównania. `==` i `!=` sprawdzają, czy bajty są
+równe; `<`, `<=`, `>` i `>=` porządkują napisy bajt po bajcie, jak słownik: decyduje pierwszy
+różny bajt, a gdy jeden napis jest początkiem drugiego, krótszy jest mniejszy. Wielkie litery
+(kody 65–90) są w tym porządku przed małymi (97–122).
+
+```xore-run
+fn main() -> unit {
+    print("ala" < "ola");
+    print("ala" < "alan");
+    print("Zebra" < "antylopa");
+    print("xore" >= "xore");
+}
+```
+
+```output
+true
+true
+true
+true
+```
+
+Napisów nie łączy się operatorem `+` — do tego służy napis formatowany: `f"{a}{b}"`.
+
 ## Sekwencje ucieczki
 
 | zapis | znaczenie |
@@ -343,7 +372,6 @@ true
 | `\n` `\t` `\r` | nowa linia, tabulator, powrót karetki |
 | `\\` `\"` `\'` | ukośnik, cudzysłów, apostrof |
 | `\0` | bajt zero |
-| `\x41` | bajt o kodzie szesnastkowym |
 | `\u{1F600}` | znak Unicode o podanym kodzie |
 
 ## Napisy formatowane `f"..."`
@@ -363,6 +391,26 @@ fn main() -> unit {
 ```output
 Ala ma 30 lat, za rok 31.
 3.0 true x {dosłownie}
+```
+
+Wewnątrz klamer stoi zwykłe wyrażenie, więc może zawierać własne napisy, znaki i wywołania
+funkcji — także z cudzysłowami i klamrami w środku. Cudzysłów w klamrach nie kończy napisu
+`f"..."`:
+
+```xore-run
+fn join(a : str, b : str) -> str = f"{a}, {b}";
+
+fn main() -> unit {
+    print(f"lista: {join("ala", "ola")}");
+    print(f"klamry w napisie: {"}{"}");
+    print(f"znak: {'"'}");
+}
+```
+
+```output
+lista: ala, ola
+klamry w napisie: }{
+znak: "
 ```
 
 Napisy `f"..."` korzystają z modułu `std::fmt`, więc działają w programach dla systemu (`exe`),
@@ -423,6 +471,29 @@ Wzorce: literały (`0`, `'a'`, `"tekst"`, `true`), zakresy (`1..=9`, `'a'..='z'`
 `|`, nazwa wiążąca wartość (`x`), `_` (cokolwiek), warianty enumów (`Shape::Circle(r)`),
 `some(v)` i `none`. Po wzorcu może stać warunek `if`. Kompilator sprawdza, że `match` obejmuje
 wszystkie przypadki (błąd E0404).
+
+Ramiona oddziela przecinek; po ramieniu w klamrach `{ ... }` można go pominąć. Ramię może też
+być przypisaniem — wtedy `match` służy jako instrukcja i nie daje wartości:
+
+```xore-run
+fn main() -> unit {
+    let mut total : i32 = 0;
+    let mut label : str = "";
+    for n in 1..=4 {
+        match n % 2 {
+            0 => total += n,
+            _ => label = f"{label}{n}",
+        }
+    }
+    print(total);
+    print(label);
+}
+```
+
+```output
+6
+13
+```
 
 ## Pętle
 
@@ -1161,6 +1232,136 @@ fn main() -> i32 {
 > Jądro nie powinno wracać z `main` — nie ma dokąd. Kończy pracę, zatrzymując procesor
 > (`halt_forever`).
 
+# Typowe wzorce
+
+Ten rozdział zbiera sposoby na rzeczy, których xore jeszcze nie ma wprost, i pułapki,
+na które łatwo trafić w pierwszych programach. Tak jest napisany sam kompilator.
+
+## Błąd z opisem: `T?` i parametr `mut`
+
+Wyniku `T ! E` nie da się na razie odczytać w `catch` — można tylko podać wartość zastępczą.
+Gdy wywołujący potrzebuje opisu błędu, funkcja zwraca wartość opcjonalną, a opis wpisuje do
+parametru `mut`. `?? { return none; }` przekazuje niepowodzenie wyżej:
+
+```xore-run
+// Liczba z napisu: wynik opcjonalny + opis błędu przez parametr `mut`.
+fn parse_number(text : str, mut error : str) -> i64? {
+    if text.len() == 0 {
+        error = "empty text";
+        return none;
+    }
+    let mut value : i64 = 0;
+    for i in 0..text.len() {
+        let c : u8 = text[i];
+        if c < '0' as u8 or c > '9' as u8 {
+            error = f"not a digit: {text[i..i + 1]}";
+            return none;
+        }
+        value = value * 10 + (c - '0' as u8) as i64;
+    }
+    some(value)
+}
+
+fn sum_both(a : str, b : str, mut error : str) -> i64? {
+    let x : i64 = parse_number(a, error) ?? { return none; };
+    let y : i64 = parse_number(b, error) ?? { return none; };
+    some(x + y)
+}
+
+fn main() -> unit {
+    let mut error : str = "";
+    let total : i64 = sum_both("12", "30", error) ?? -1;
+    print(total);
+    let broken : i64 = sum_both("12", "3x", error) ?? -1;
+    print(f"{broken}: {error}");
+}
+```
+
+```output
+42
+-1: not a digit: x
+```
+
+## Liczby w zakresach
+
+Literał całkowity bez typu jest `i32`, więc zakres `0..4` daje liczby `i32`. Gdy pętla liczy
+indeksy albo dodaje do `usize`, podaj typ granicy: `0..n` z `n : usize`, `0..text.len()`
+albo `0..4 as usize`. `usize` i `isize` to te same typy co `u64` i `i64`, więc komunikaty
+błędów mówią `u64`:
+
+```text
+error[E0300]: mismatched types
+  3>     for i in 0..4 { total += i; }
+    |                              ^ expected `u64`, found `i32`
+= help: convert it explicitly: `... as u64`
+```
+
+## Pętla bez warunku
+
+Pętlę, z której wychodzi się tylko przez `break` albo `return`, pisze się `while true { ... }`.
+
+## Listy i pożyczanie
+
+Wartości przekazane zwykłym parametrem są pożyczone tylko do odczytu, `mut` pozwala je
+zmieniać, a `own` przejmuje je na własność (rozdział „Własność”). Dwa błędy pojawiają się
+najczęściej:
+
+| kod | kiedy | co zrobić |
+|---|---|---|
+| E0412 | ta sama zmienna podana dwa razy, raz jako `mut` (`update(list, list)`) | skopiuj potrzebną część do zmiennej przed wywołaniem |
+| E0414 | przeniesienie pola, elementu listy albo pożyczonego parametru (`let items : [i32] = order.items`) | `.clone()` albo parametr `own` |
+
+## Wszystkie kody błędów
+
+`xore explain E0300` opisuje błąd z przykładem i poprawką. Lista kodów jest w dodatku
+„Kody błędów”.
+
+# Rozwój kompilatora
+
+Kompilator jest w katalogu `selfhost/` i kompiluje sam siebie. Zmiana języka to zmiana
+w kodzie xore, a nowy kompilator buduje stary.
+
+## Gdzie co jest
+
+| katalog | zadanie |
+|---|---|
+| `selfhost/lexer/` | tokeny, literały, napisy `f"..."` |
+| `selfhost/parser/` | drzewo składni (`ast`), odzyskiwanie po błędach |
+| `selfhost/loader/` | moduły `use`, biblioteki, nagłówki `.xrh` |
+| `selfhost/sema/` | typy, własność, sprawdzanie `match`, błędy E03xx–E04xx |
+| `selfhost/codegen/` | generowanie LLVM IR przez LLVM C API |
+| `selfhost/driver/` | polecenia `build`/`run`, linkowanie, `.elf`/`.bin`, nagłówki |
+| `selfhost/diagnostics/` | wygląd błędów i teksty `xore explain` |
+| `lib/core`, `lib/std` | biblioteki dołączane do programów |
+
+## Cykl pracy
+
+```text
+selfhost/build/xore build selfhost/main.xore --out-dir /tmp/next   # nowy kompilator (~15 s)
+XORE=/tmp/next/main tests/run.sh          # testy na nowym kompilatorze
+XORE=/tmp/next/main tests/run.sh --update # przyjęcie zmienionych wyników (przejrzyj diff!)
+./bootstrap.sh --update-seed              # nowy kompilator główny i nowe ziarno
+tests/run.sh --bootstrap && tests/asan.sh # pełne sprawdzenie
+./install.sh                              # instalacja w ~/.local
+```
+
+`tests/run.sh` porównuje wyniki z plikami w `tests/expected/`: tokeny, drzewa, błędy, wyniki
+programów z `tests/programs/` i komunikaty z `tests/errors/`. `tests/asan.sh` buduje kompilator
+z AddressSanitizerem i przepuszcza przez niego cały zestaw testów.
+
+Ziarno (`bootstrap/seed/xore.xrb`) trzeba odświeżyć, gdy kompilator zaczyna korzystać z nowej
+funkcji języka — inaczej stare ziarno nie zbuduje nowych źródeł. Kompilator w Rust
+(`bootstrap/rust/`) jest zamrożony: nie zna funkcji dodanych później, więc `--from-rust`
+i `selfhost/compare.sh` służą już tylko do odtworzenia starszych wersji.
+
+## Nowa funkcja języka
+
+1. Sprawdź składnię w specyfikacji `skladnia_v3.xore` — kompilator jej nie wymyśla.
+2. Dodaj test: program w `tests/programs/` albo błąd w `tests/errors/`.
+3. Zmień kolejne etapy: lexer → parser → sema → codegen. Konstrukcja, której codegen jeszcze nie
+   obsługuje, powinna dawać E0409, a nie zły kod.
+4. Zbuduj nowy kompilator, uruchom testy, odśwież ziarno.
+
 # Czego jeszcze nie ma
 
 Parser rozpoznaje całą składnię xore, ale część konstrukcji nie jest jeszcze tłumaczona na kod.
@@ -1174,6 +1375,7 @@ Kompilator zgłasza je jako błąd E0409 („feature not supported yet”):
 - metody konwersji ze specyfikacji (`try_as`, `parse`, `to_str`), `?.`,
 - wycinki list (`list[1..3]`) — wycinki działają dla napisów,
 - zmienne globalne (dlatego jądro Limine używa małego kawałka C).
+- odczyt błędu w `catch` (`catch` podaje tylko wartość zastępczą — patrz „Typowe wzorce”).
 
 Ograniczenia obecnej wersji: napisy tworzone w czasie działania programu (np. przez `f"..."`)
 nie są zwalniane do jego końca.

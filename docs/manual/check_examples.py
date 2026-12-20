@@ -12,7 +12,7 @@ import tempfile
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 manual = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "docs/manual/manual.md")
-xore = os.path.join(root, "target/release/xore")
+xore = os.environ.get("XORE") or os.path.join(root, "selfhost/build/xore")
 text = open(manual, encoding="utf-8").read()
 blocks = re.findall(r"```(\S*)\n(.*?)```", text, flags=re.S)
 

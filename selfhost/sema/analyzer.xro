@@ -1,5 +1,5 @@
 // Wspólny stan analizy: zakresy modułów, tablice funkcji, struktur i stałych,
-// oraz rozwiązywanie nazw (`a::b::c`) i typów. Odpowiednik crates/xore_sema/src/analyzer.rs.
+// oraz rozwiązywanie nazw (`a::b::c`) i typów. Odpowiednik bootstrap/rust/crates/xore_sema/src/analyzer.rs.
 //
 // Wczytany program (`Loader`: drzewa składni wszystkich modułów) jest osobnym parametrem
 // funkcji i nigdy się nie zmienia. `Analyzer` zbiera wyniki: typy, definicje, HIR i błędy.

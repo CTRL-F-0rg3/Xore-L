@@ -1,0 +1,22 @@
+$ xore explain E0304
+--- exit: 0
+--- stdout
+E0304: invalid cast
+
+`as` cannot convert between these two types.
+
+Erroneous code
+    let s : i32 = "12" as i32;
+
+Why this happens
+    `as` converts between numeric types, from `bool` and `char` to integers
+    and from `u8` to `char`. Text is converted with methods such as `parse`.
+
+How to fix
+    let n : i32 = 12;
+    let f : f64 = n as f64;
+    let c : char = 65 as u8 as char;
+
+See also
+    E0300 (mismatched types)
+--- stderr

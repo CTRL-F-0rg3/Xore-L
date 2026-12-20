@@ -1,0 +1,26 @@
+$ xore modules selfhost/tests/loader/main.xore
+--- exit: 0
+--- stdout
+library selfhost/tests/loader/lib
+library /home/ctrl/project/xore-lang/lib
+module main source crate selfhost/tests/loader/main.xore
+module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
+module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
+module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
+module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
+module main::models source crate selfhost/tests/loader/models.xro
+module main::utils::math source crate selfhost/tests/loader/utils/math.xro
+module main::utils::text source crate selfhost/tests/loader/utils/text.xro
+module json header library:json selfhost/tests/loader/lib/json/lib.xrh
+module shapes source library:shapes selfhost/tests/loader/lib/shapes/lib.xro
+module shapes::circle source library:shapes selfhost/tests/loader/lib/shapes/circle.xro
+module std::env source library:std /home/ctrl/project/xore-lang/lib/std/env.xro
+module main::vector header crate selfhost/tests/loader/vector.xrh
+module main::utils::ffi header crate selfhost/tests/loader/utils/ffi.xrh
+include main -> main::vector
+include main::utils::text -> main::utils::ffi
+include main::utils::text -> main::vector
+bitcode selfhost/tests/loader/lib/json/lib.xrb
+link -lm
+link -lc
+--- stderr

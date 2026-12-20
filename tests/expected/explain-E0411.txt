@@ -1,0 +1,22 @@
+$ xore explain E0411
+--- exit: 0
+--- stdout
+E0411: invalid argument name
+
+A named argument does not match any parameter, or a parameter is given
+twice.
+
+Erroneous code
+    fn greet(name : str, greeting : str = "Hej") -> unit {}
+    greet("Ala", greting: "Cześć");
+
+Why this happens
+    Named arguments are matched to parameters by name, so the name must be
+    exactly a parameter's name, and every parameter gets at most one value.
+
+How to fix
+    greet("Ala", greeting: "Cześć");
+
+See also
+    E0306 (wrong number of arguments)
+--- stderr

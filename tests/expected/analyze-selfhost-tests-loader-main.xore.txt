@@ -1,0 +1,4 @@
+$ xore analyze selfhost/tests/loader/main.xore
+--- exit: 0
+--- stdout
+--- stderr

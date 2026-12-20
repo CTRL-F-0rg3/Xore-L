@@ -1,0 +1,21 @@
+$ xore explain E0302
+--- exit: 0
+--- stdout
+E0302: unknown type
+
+A type name does not refer to any type.
+
+Erroneous code
+    let x : int = 1;
+
+Why this happens
+    Built-in types are `i8`-`i128`, `u8`-`u128`, `isize`, `usize`, `f32`,
+    `f64`, `bool`, `char`, `str` and `unit`. Other types are structs defined
+    in the program or imported with `use`.
+
+How to fix
+    let x : i32 = 1;
+
+See also
+    E0203 (cannot find name)
+--- stderr

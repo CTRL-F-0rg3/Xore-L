@@ -1,0 +1,13 @@
+$ xore ast lib/std/fmt.xro
+--- exit: 0
+--- stdout
+(fn extern snprintf (buffer : usize, size : usize, format : str) ... -> i32 ;)
+(fn extern malloc (size : usize) -> usize ;)
+(fn extern xore_pointer_text (pointer : usize) -> str ;)
+(const NUMBER_SPACE : usize 40)
+(fn public int_text (value : i64) -> str { (let buffer : usize (call malloc NUMBER_SPACE)); (call snprintf buffer NUMBER_SPACE "%lld" value); (call xore_pointer_text buffer) })
+(fn public uint_text (value : u64) -> str { (let buffer : usize (call malloc NUMBER_SPACE)); (call snprintf buffer NUMBER_SPACE "%llu" value); (call xore_pointer_text buffer) })
+(fn public float_text (value : f64) -> str { (let buffer : usize (call malloc NUMBER_SPACE)); (let is_whole : bool (== value (as (as value i64) f64))); (if ((and (and is_whole (< value 1000000000000000.0)) (> value (- 1000000000000000.0))) { (call snprintf buffer NUMBER_SPACE "%.1f" value); }) (else { (call snprintf buffer NUMBER_SPACE "%.15g" value); })); (call xore_pointer_text buffer) })
+(fn public bool_text (value : bool) -> str { (if (value { "true" }) (else { "false" })) })
+(fn public char_text (c : char) -> str { (let code : u32 (as c u32)); (let buffer : usize (call malloc 5)); (if ((< code 128) { (call snprintf buffer 5 "%c" (as code i32)); }) ((< code 2048) { (call snprintf buffer 5 "%c%c" (as (| 192 (>> code 6)) i32) (as (| 128 (& code 63)) i32)); }) ((< code 65536) { (call snprintf buffer 5 "%c%c%c" (as (| 224 (>> code 12)) i32) (as (| 128 (& (>> code 6) 63)) i32) (as (| 128 (& code 63)) i32)); }) (else { (call snprintf buffer 5 "%c%c%c%c" (as (| 240 (>> code 18)) i32) (as (| 128 (& (>> code 12) 63)) i32) (as (| 128 (& (>> code 6) 63)) i32) (as (| 128 (& code 63)) i32)); })); (call xore_pointer_text buffer) })
+--- stderr

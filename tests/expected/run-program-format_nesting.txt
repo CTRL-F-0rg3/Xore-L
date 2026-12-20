@@ -1,0 +1,6 @@
+lista: ala, ola
+klamry w napisie: ala}{ola
+znak: " i }
+zagniezdzone: <ala|ola>
+ucieczka: a"b {dosłownie}
+--- exit: 0

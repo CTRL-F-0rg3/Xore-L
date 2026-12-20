@@ -1,0 +1,25 @@
+$ xore explain E0413
+--- exit: 0
+--- stdout
+E0413: use of a moved value
+
+A variable is used after its value was moved somewhere else.
+
+Erroneous code
+    let names : [str] = ["Ala", "Ola"];
+    let copy : [str] = names;   // the list moves to `copy`
+    print(names.len());         // `names` has no value now
+
+Why this happens
+    A value that owns a list has exactly one owner. Assigning it to another
+    variable, returning it or passing it to an `own` parameter moves it: the
+    old variable no longer has a value, so the list is freed exactly once.
+
+How to fix
+    let names : [str] = ["Ala", "Ola"];
+    let copy : [str] = names.clone();
+    print(names.len());
+
+See also
+    E0414 (cannot move this value)
+--- stderr

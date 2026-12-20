@@ -1,0 +1,32 @@
+$ xore explain E0104
+--- exit: 0
+--- stdout
+E0104: function header clauses out of order
+
+The clauses between a function's parameters and its return type are in the
+wrong order.
+
+Erroneous code
+    fn half(x : i32)
+        where y : i32 = x / 2
+        if (x < 0) { return 0; }     // guard after `where`
+        -> i32
+    {
+        y
+    }
+
+Why this happens
+    A function header is read from top to bottom in a fixed order: guards
+    (`if` / `else if`), then contracts (`requires` / `ensures`), then
+    `where` bindings and type bounds, and finally `-> Type`. Guards run
+    first, so they cannot use values defined by `where`.
+
+How to fix
+    fn half(x : i32)
+        if (x < 0) { return 0; }
+        where y : i32 = x / 2
+        -> i32
+    {
+        y
+    }
+--- stderr

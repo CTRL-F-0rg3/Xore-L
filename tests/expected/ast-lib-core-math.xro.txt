@@ -1,0 +1,20 @@
+$ xore ast lib/core/math.xro
+--- exit: 0
+--- stdout
+(const public PI : f64 3.141592653589793)
+(const public TAU : f64 6.283185307179586)
+(const public E : f64 2.718281828459045)
+(fn public pure abs (x : f64) -> f64 = (if ((< x 0.0) { (- x) }) (else { x })))
+(fn public pure min (a : f64, b : f64) -> f64 = (if ((< a b) { a }) (else { b })))
+(fn public pure max (a : f64, b : f64) -> f64 = (if ((> a b) { a }) (else { b })))
+(fn public pure clamp (x : f64, low : f64, high : f64) -> f64 = (call min (call max x low) high))
+(fn public pure pow (base : f64, exponent : i32) -> f64 = (** base exponent))
+(fn public pure sqrt (x : f64) (requires (>= x 0.0)) -> f64 { (if ((== x 0.0) { (return 0.0); })); (let mut guess : f64 (if ((> x 1.0) { (/ x 2.0) }) (else { 1.0 }))); (let mut step : i32 0); (while (< step 100) { (let next : f64 (/ (+ guess (/ x guess)) 2.0)); (if ((== next guess) { break; })); (= guess next); (+= step 1); }); guess })
+(fn public pure floor (x : f64) -> f64 { (let whole : f64 (as (as x i64) f64)); (if ((> whole x) { (- whole 1.0) }) (else { whole })) })
+(fn public pure ceil (x : f64) -> f64 = (- (call floor (- x))))
+(fn public pure round (x : f64) -> f64 = (call floor (+ x 0.5)))
+(fn public pure abs_int (x : i64) -> i64 = (if ((< x 0) { (- x) }) (else { x })))
+(fn public pure min_int (a : i64, b : i64) -> i64 = (if ((< a b) { a }) (else { b })))
+(fn public pure max_int (a : i64, b : i64) -> i64 = (if ((> a b) { a }) (else { b })))
+(fn public pure gcd (a : u64, b : u64) -> u64 { (let mut x : u64 a); (let mut y : u64 b); (while (!= y 0) { (let rest : u64 (% x y)); (= x y); (= y rest); }); x })
+--- stderr

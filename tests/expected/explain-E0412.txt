@@ -1,0 +1,27 @@
+$ xore explain E0412
+--- exit: 0
+--- stdout
+E0412: invalid `mut` argument
+
+A `mut` parameter gets something that is not a mutable variable, or the same
+variable twice.
+
+Erroneous code
+    fn bump(mut counter : i32) -> unit { counter += 1; }
+    let count : i32 = 0;
+    bump(count);
+    bump(5);
+
+Why this happens
+    A `mut` parameter borrows a place of the caller and may change it, so
+    the caller must pass a variable (or its field or element) declared with
+    `mut`. While a function changes that variable, no other argument may see
+    it too.
+
+How to fix
+    let mut count : i32 = 0;
+    bump(count);
+
+See also
+    E0400 (assignment to immutable variable)
+--- stderr

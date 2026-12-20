@@ -1,0 +1,20 @@
+$ xore explain E0301
+--- exit: 0
+--- stdout
+E0301: missing type annotation
+
+A variable or constant is declared without a type.
+
+Erroneous code
+    let count = 42;
+
+Why this happens
+    In xore every type is written explicitly: the type of a value is always
+    visible where it is declared, and the compiler never has to guess.
+
+How to fix
+    let count : i32 = 42;
+
+See also
+    E0300 (mismatched types)
+--- stderr

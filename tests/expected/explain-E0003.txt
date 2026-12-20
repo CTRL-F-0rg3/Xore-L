@@ -1,0 +1,20 @@
+$ xore explain E0003
+--- exit: 0
+--- stdout
+E0003: unterminated character literal
+
+A character literal was opened with `'` but not closed on the same line.
+
+Erroneous code
+    let c : char = 'x;
+
+Why this happens
+    A character literal is exactly one character between two apostrophes,
+    and the closing `'` must be on the same line.
+
+How to fix
+    let c : char = 'x';
+
+See also
+    E0004 (invalid character literal), E0002 (unterminated string)
+--- stderr

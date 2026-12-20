@@ -1,0 +1,34 @@
+$ xore tokens selfhost/tests/errors/format.xore
+--- exit: 0
+--- stdout
+    1:1    fn
+    1:4    main
+    1:8    (
+    1:9    )
+    1:11   ->
+    1:14   unit
+    1:19   {
+    2:5    let
+    2:9    s
+    2:11   :
+    2:13   str
+    2:17   =
+    2:19   f"a {x} b {} c {y + } d } e"
+    2:47   ;
+    3:5    let
+    3:9    t
+    3:11   :
+    3:13   str
+    3:17   =
+    3:19   f"open {x"
+    3:29   ;
+    4:5    let
+    4:9    u
+    4:11   :
+    4:13   str
+    4:17   =
+    4:19   f"\\{literal\\} {a.b(1)}"
+    4:42   ;
+    5:1    }
+    6:1    eof
+--- stderr

@@ -1,5 +1,5 @@
 // Wyrażenia: stałe, zmienne, wywołania, operatory, konwersje, struktury, tablice, napisy, listy.
-// Odpowiednik crates/xore_codegen/src/expr.rs.
+// Odpowiednik bootstrap/rust/crates/xore_codegen/src/expr.rs.
 
 use crate::codegen::control;
 use crate::codegen::gen;
@@ -299,6 +299,9 @@ public fn binary(mut g : Gen, a : Analyzer, op : BinaryOp, left : usize, right :
         TypeKind::Int(bits, signed) => int_binary(g, a, op, left, right, bits, signed, right_type),
         TypeKind::Float(_) => float_binary(g, a, op, left, right, right_type),
         TypeKind::Str => {
+            if op != BinaryOp::Equal and op != BinaryOp::NotEqual {
+                return int_compare(g, op, str_order(g, left, right), llvm::const_i64(g.l, 0), true);
+            }
             let equal : usize = str_equals(g, a, left, right);
             if op == BinaryOp::NotEqual { llvm::not_bits(g.l, equal) } else { equal }
         }
@@ -545,6 +548,34 @@ public fn str_equals(g : Gen, a : Analyzer, left : usize, right : usize) -> usiz
 
     llvm::position_at_end(g.l, end_block);
     llvm::phi(g.l, llvm::bool_type(g.l), [llvm::const_bool(g.l, false), same_bytes], [start_block, compare_block])
+}
+
+// Kolejność napisów jako liczba `i64`: ujemna, gdy `left` < `right`, 0 — równe, dodatnia — większy.
+// Bajty wspólnego początku porównuje `memcmp`; gdy są równe, krótszy napis jest mniejszy.
+fn str_order(g : Gen, left : usize, right : usize) -> usize {
+    let i64_type : usize = llvm::int_type(g.l, 64);
+    let left_length : usize = llvm::extract_value(g.l, left, STR_LENGTH);
+    let right_length : usize = llvm::extract_value(g.l, right, STR_LENGTH);
+    let left_shorter : usize = llvm::int_compare(g.l, llvm::INT_ULT, left_length, right_length);
+    let common : usize = llvm::select(g.l, left_shorter, left_length, right_length);
+
+    let pointer : usize = llvm::pointer_type(g.l);
+    let memcmp_type : usize = llvm::function_type(llvm::int_type(g.l, 32), [pointer, pointer, i64_type], false);
+    let memcmp : usize = glue::c_function(g, "memcmp", memcmp_type);
+    let left_bytes : usize = llvm::extract_value(g.l, left, STR_POINTER);
+    let right_bytes : usize = llvm::extract_value(g.l, right, STR_POINTER);
+    let bytes : usize = llvm::int_cast(g.l, llvm::call(g.l, memcmp_type, memcmp, [left_bytes, right_bytes, common]), i64_type, true);
+
+    // Długości jako -1 / 0 / 1 (różnica dwóch `u64` mogłaby się przepełnić).
+    let left_longer : usize = llvm::int_compare(g.l, llvm::INT_UGT, left_length, right_length);
+    let by_length : usize = llvm::select(
+        g.l,
+        left_shorter,
+        llvm::const_i64(g.l, -1),
+        llvm::select(g.l, left_longer, llvm::const_i64(g.l, 1), llvm::const_i64(g.l, 0)),
+    );
+    let bytes_differ : usize = llvm::int_compare(g.l, llvm::INT_NE, bytes, llvm::const_i64(g.l, 0));
+    llvm::select(g.l, bytes_differ, bytes, by_length)
 }
 
 // ---------- `as` ----------

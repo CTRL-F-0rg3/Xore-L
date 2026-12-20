@@ -1,0 +1,143 @@
+$ xore check selfhost/tests/errors/lexer.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:2:19
+    |
+  1> fn main() -> i32 {
+  2>     let a : i32 = 0x;
+    |                   ^^ expected digits after `0x`
+  3>     let b : i32 = 0b102;
+    |
+= help: for example: 0xFF
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:3:19
+    |
+  2>     let a : i32 = 0x;
+  3>     let b : i32 = 0b102;
+    |                   ^^^^^ `2` is not a valid digit in base 2
+  4>     let c : i32 = 12abc;
+    |
+= note: numbers starting with `0b` use base 2
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:4:19
+    |
+  3>     let b : i32 = 0b102;
+  4>     let c : i32 = 12abc;
+    |                   ^^^^^ unexpected `abc` after the number
+  5>     let d : f64 = 1.5e;
+    |
+= note: xore has no number suffixes: the type comes from the annotation
+= help: write the type explicitly: let x : abc = 12;
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0006]: invalid number literal
+--> selfhost/tests/errors/lexer.xore:5:19
+    |
+  4>     let c : i32 = 12abc;
+  5>     let d : f64 = 1.5e;
+    |                   ^^^^ unexpected `e` after the number
+  6>     let e : str = "abc\q";
+    |
+= note: xore has no number suffixes: the type comes from the annotation
+= help: write the type explicitly: let x : e = 1.5;
+= docs: run xore explain E0006 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:6:23
+    |
+  5>     let d : f64 = 1.5e;
+  6>     let e : str = "abc\q";
+    |                       ^^ unknown escape sequence `\q`
+  7>     let f : str = "\u{zz}";
+    |
+= note: valid escapes: \n \t \r \0 \\ \" \' \{ \} \u{...}
+= help: for a literal backslash, double it: \\q
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:7:20
+    |
+  6>     let e : str = "abc\q";
+  7>     let f : str = "\u{zz}";
+    |                    ^^^ expected `}` to close `\u{...}`
+  8>     let g : str = "\u{110000}";
+    |
+= note: the code point must be hexadecimal, e.g. `\u{1F600}`
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:8:20
+    |
+  7>     let f : str = "\u{zz}";
+  8>     let g : str = "\u{110000}";
+    |                    ^^^^^^^^^^ `110000` is not a valid Unicode code point
+  9>     let h : str = "\u12";
+    |
+= note: code points go from 0 to 10FFFF, without D800-DFFF
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:9:20
+    |
+  8>     let g : str = "\u{110000}";
+  9>     let h : str = "\u12";
+    |                    ^^ expected `{` after `\u`
+ 10>     let i : char = '';
+    |
+= help: write the code point in braces: \u{1F600}
+= docs: run xore explain E0005 for a detailed explanation
+
+error[E0004]: invalid character literal
+--> selfhost/tests/errors/lexer.xore:10:20
+    |
+  9>     let h : str = "\u12";
+ 10>     let i : char = '';
+    |                    ^^ empty character literal
+ 11>     let j : char = 'ab';
+    |
+= help: a character literal holds exactly one character, e.g. `'a'`
+= docs: run xore explain E0004 for a detailed explanation
+
+error[E0004]: invalid character literal
+--> selfhost/tests/errors/lexer.xore:11:20
+    |
+ 10>     let i : char = '';
+ 11>     let j : char = 'ab';
+    |                    ^^^^ a character literal holds exactly one character
+ 12>     let k : char = 'a;
+    |
+= help: for text, use a string: "ab"
+= docs: run xore explain E0004 for a detailed explanation
+
+error[E0003]: unterminated character literal
+--> selfhost/tests/errors/lexer.xore:12:20
+    |
+ 11>     let j : char = 'ab';
+ 12>     let k : char = 'a;
+    |                    ^ this character literal is never closed
+ 13>     let l : str = "x\
+    |
+= help: add a closing `'` after the character
+= docs: run xore explain E0003 for a detailed explanation
+
+error[E0005]: invalid escape sequence
+--> selfhost/tests/errors/lexer.xore:13:21
+    |
+ 12>     let k : char = 'a;
+ 13>     let l : str = "x\
+    |                     ^ unknown escape sequence `\
+`
+ 14>     let m : i32 = 5 @ 3;
+    |
+= note: valid escapes: \n \t \r \0 \\ \" \' \{ \} \u{...}
+= help: for a literal backslash, double it: \\
+
+= docs: run xore explain E0005 for a detailed explanation
+
+error: could not compile `lexer` due to 12 previous errors

@@ -1,0 +1,13 @@
+$ xore tokens lib/std/lib.xro
+--- exit: 0
+--- stdout
+   11:1    public
+   11:8    const
+   11:14   VERSION
+   11:22   :
+   11:24   str
+   11:28   =
+   11:30   "0.1.0"
+   11:37   ;
+   12:1    eof
+--- stderr

@@ -1,5 +1,5 @@
 // Platforma docelowa (np. `x86_64-pc-linux-gnu`) i to, co od niej zależy: optymalizacja,
-// zapis pliku obiektowego, bitcode `.xrb`. Odpowiednik crates/xore_codegen/src/target.rs.
+// zapis pliku obiektowego, bitcode `.xrb`. Odpowiednik bootstrap/rust/crates/xore_codegen/src/target.rs.
 
 use import llvm_c;
 use crate::codegen::llvm;

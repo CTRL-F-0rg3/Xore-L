@@ -1,0 +1,20 @@
+$ xore explain E0406
+--- exit: 0
+--- stdout
+E0406: impure call in a pure function
+
+A `pure` function calls a function that is not `pure`.
+
+Erroneous code
+    pure fn double(x : i32) -> i32 {
+        print(x);
+        x * 2
+    }
+
+Why this happens
+    A `pure` function has no side effects: its result depends only on its
+    arguments. It may therefore only call other `pure` functions.
+
+How to fix
+    pure fn double(x : i32) -> i32 = x * 2;
+--- stderr

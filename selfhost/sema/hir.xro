@@ -1,5 +1,5 @@
 // HIR — typowane drzewo programu po analizie semantycznej. Odpowiednik
-// crates/xore_sema/src/hir.rs.
+// bootstrap/rust/crates/xore_sema/src/hir.rs.
 //
 // W odróżnieniu od AST wszystko jest tu już rozstrzygnięte: każda nazwa wskazuje
 // konkretną zmienną (`LocalId`) albo funkcję (`FunctionId`), każde wyrażenie ma typ,

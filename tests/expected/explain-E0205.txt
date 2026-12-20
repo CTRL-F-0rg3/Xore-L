@@ -1,0 +1,24 @@
+$ xore explain E0205
+--- exit: 0
+--- stdout
+E0205: item is private
+
+An item of another module is used, but it is not `public`.
+
+Erroneous code
+    // models.xro
+    fn helper() -> i32 = 1;
+    // main.xore
+    use crate::models::helper;
+
+Why this happens
+    Items are private by default and visible only inside their own module.
+    Mark the item `public` to use it elsewhere.
+
+How to fix
+    // models.xro
+    public fn helper() -> i32 = 1;
+
+See also
+    E0203 (cannot find name)
+--- stderr

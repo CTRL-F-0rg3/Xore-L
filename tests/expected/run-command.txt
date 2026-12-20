@@ -1,0 +1,15 @@
+$ xore run tests/library/args.xore --out-dir OUT/args -- first two words
+--- exit: 3
+--- stdout
+   Compiling args
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling std::env
+   Compiling args (x86_64-pc-linux-gnu)
+     Created OUT/args/args
+    Finished
+     Running OUT/args/args
+argument 1: first
+argument 2: two words
+--- stderr

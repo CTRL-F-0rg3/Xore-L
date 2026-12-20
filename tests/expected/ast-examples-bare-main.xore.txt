@@ -1,0 +1,7 @@
+$ xore ast examples/bare/main.xore
+--- exit: 0
+--- stdout
+(use import core::math)
+(fn collatz_steps (start : u64) -> i32 { (let mut n : u64 start); (let mut steps : i32 0); (while (!= n 1) { (= n (if ((== (% n 2) 0) { (/ n 2) }) (else { (+ (* 3 n) 1) }))); (+= steps 1); }); steps })
+(fn main () -> i32 { (let numbers : [u64; 4] [6 7 27 97]); (let mut total : i32 0); (for n numbers { (+= total (call collatz_steps n)); }); (- total (as (call math::sqrt 9.0) i32)) })
+--- stderr

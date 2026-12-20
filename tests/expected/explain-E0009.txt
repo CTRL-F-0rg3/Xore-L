@@ -1,0 +1,20 @@
+$ xore explain E0009
+--- exit: 0
+--- stdout
+E0009: invalid directive
+
+A `#` must be followed directly by the name of a directive.
+
+Erroneous code
+    # included <"math.xrh">;     // space after `#`
+
+Why this happens
+    Directives such as `#included` give instructions to the compiler. Their
+    name must follow `#` without a space.
+
+How to fix
+    #included <"math.xrh">;
+
+See also
+    E0106 (unknown directive)
+--- stderr

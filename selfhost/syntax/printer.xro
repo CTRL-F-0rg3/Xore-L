@@ -1,5 +1,5 @@
 // Zwarty zapis drzewa składni (styl S-wyrażeń), ten sam co `xore ast`
-// (`dump_module` w crates/xore_ast/src/print.rs). Dzięki temu wynik parsera w xore można
+// (`dump_module` w bootstrap/rust/crates/xore_ast/src/print.rs). Dzięki temu wynik parsera w xore można
 // porównać z parserem w Rust zwykłym `diff`.
 //
 //     1 + 2 * 3   →  (+ 1 (* 2 3))

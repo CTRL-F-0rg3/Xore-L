@@ -1,0 +1,20 @@
+$ xore explain E0307
+--- exit: 0
+--- stdout
+E0307: no such field
+
+A struct has no field with this name.
+
+Erroneous code
+    struct Point { x : f64, y : f64 }
+    let z : f64 = p.z;
+
+Why this happens
+    Only the fields listed in the struct definition exist.
+
+How to fix
+    let x : f64 = p.x;
+
+See also
+    E0308 (no such method), E0309 (missing struct fields)
+--- stderr

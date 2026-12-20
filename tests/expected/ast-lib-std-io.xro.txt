@@ -1,0 +1,18 @@
+$ xore ast lib/std/io.xro
+--- exit: 0
+--- stdout
+(fn extern printf (format : str) ... -> i32 ;)
+(fn extern putchar (c : i32) -> i32 ;)
+(fn public write_str (text : str) -> unit { (call printf "%.*s" (as (.len text) i32) text); })
+(fn public write_int (value : i64) -> unit { (call printf "%lld" value); })
+(fn public write_uint (value : u64) -> unit { (call printf "%llu" value); })
+(fn public write_float (value : f64) -> unit { (let is_whole : bool (== value (as (as value i64) f64))); (if ((and (and is_whole (< value 1000000000000000.0)) (> value (- 1000000000000000.0))) { (call printf "%.1f" value); }) (else { (call printf "%.15g" value); })) })
+(fn public write_bool (value : bool) -> unit { (if (value { (call write_str "true"); }) (else { (call write_str "false"); })) })
+(fn public write_char (c : char) -> unit { (let code : u32 (as c u32)); (if ((< code 128) { (call putchar (as code i32)); }) ((< code 2048) { (call putchar (as (| 192 (>> code 6)) i32)); (call putchar (as (| 128 (& code 63)) i32)); }) ((< code 65536) { (call putchar (as (| 224 (>> code 12)) i32)); (call putchar (as (| 128 (& (>> code 6) 63)) i32)); (call putchar (as (| 128 (& code 63)) i32)); }) (else { (call putchar (as (| 240 (>> code 18)) i32)); (call putchar (as (| 128 (& (>> code 12) 63)) i32)); (call putchar (as (| 128 (& (>> code 6) 63)) i32)); (call putchar (as (| 128 (& code 63)) i32)); })) })
+(fn public print_str (text : str) -> unit { (call write_str text); (call putchar 10); })
+(fn public print_int (value : i64) -> unit { (call write_int value); (call putchar 10); })
+(fn public print_uint (value : u64) -> unit { (call write_uint value); (call putchar 10); })
+(fn public print_float (value : f64) -> unit { (call write_float value); (call putchar 10); })
+(fn public print_bool (value : bool) -> unit { (call write_bool value); (call putchar 10); })
+(fn public print_char (c : char) -> unit { (call write_char c); (call putchar 10); })
+--- stderr

@@ -1,0 +1,23 @@
+$ xore explain E0400
+--- exit: 0
+--- stdout
+E0400: assignment to immutable variable
+
+A variable declared without `mut` is assigned a new value.
+
+Erroneous code
+    let count : i32 = 0;
+    count += 1;
+
+Why this happens
+    Variables are immutable by default, so a value cannot change
+    unexpectedly. Declare the variable with `let mut` if it really needs to
+    change.
+
+How to fix
+    let mut count : i32 = 0;
+    count += 1;
+
+See also
+    E0401 (invalid assignment target)
+--- stderr

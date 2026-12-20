@@ -1,0 +1,278 @@
+// Tekst dla `xore explain E0101`: pełne wyjaśnienie błędu z przykładami.
+// Odpowiednik bootstrap/rust/crates/xore_diagnostics/src/explain.rs (ten sam wygląd znak w znak).
+// Wyjaśnienie idzie na stdout; kolory tylko wtedy, gdy stdout to terminal.
+
+use import std::io;
+use crate::diagnostics::codes;
+use crate::diagnostics::explanations;
+use crate::diagnostics::explanations::Explanation;
+use crate::diagnostics::highlight;
+use crate::diagnostics::highlight::{Highlight, Region};
+
+// Szerokość, do której łamany jest tekst wyjaśnień.
+const TEXT_WIDTH : usize = 76;
+const INDENT : str = "    ";
+
+// Kody ANSI tak jak w `render.xro` (tu potrzebne są też „przygaszony” i czerwony napis).
+const BOLD : str = "1";
+const DIM : str = "2";
+const SUGGESTION : str = "32";
+const CODE : str = "33";
+const BAD_STRING : str = "31";
+
+// Kod błędu w postaci `E0101`; przyjmuje też `e0101` i `0101`.
+public fn normalize(code : str) -> str {
+    let mut upper : str = "";
+    let trimmed : str = trim(code);
+    for index in 0..trimmed.len() {
+        let byte : u8 = trimmed[index];
+        let letter : str = trimmed[index..index + 1];
+        if byte >= 'a' as u8 and byte <= 'z' as u8 {
+            let capital : str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            let at : usize = (byte - 'a' as u8) as usize;
+            upper = f"{upper}{capital[at..at + 1]}";
+        } else {
+            upper = f"{upper}{letter}";
+        }
+    }
+    if upper.len() > 0 and upper[0] == 'E' as u8 {
+        return upper;
+    }
+    f"E{upper}"
+}
+
+// Wypisuje wyjaśnienie; `false`, gdy nie ma takiego kodu.
+public fn explain(code : str, colors : bool) -> bool {
+    let normalized : str = normalize(code);
+    let explanation : Explanation = explanations::explanation(normalized) ?? return false;
+    let mut out : str = "";
+
+    // E0101: missing semicolon
+    let title : str = codes::title(normalized);
+    let heading : str = paint(colors, f"{normalized}: {title}", BOLD);
+    out = f"{out}{heading}\n\n";
+    for line in wrap(explanation.summary, TEXT_WIDTH) {
+        out = f"{out}{line}\n";
+    }
+
+    // Błędny kod jest przygaszony, a napisy w nim czerwone.
+    out = add_section(out, colors, "Erroneous code");
+    for line in dedent(explanation.erroneous) {
+        out = f"{out}{INDENT}{paint_code(colors, line, false)}\n";
+    }
+
+    out = add_section(out, colors, "Why this happens");
+    for line in wrap(explanation.why, TEXT_WIDTH - INDENT.len()) {
+        out = f"{out}{INDENT}{line}\n";
+    }
+
+    // Poprawiony kod jest zielony, komentarze przygaszone.
+    out = add_section(out, colors, "How to fix");
+    for line in dedent(explanation.fix) {
+        out = f"{out}{INDENT}{paint_code(colors, line, true)}\n";
+    }
+
+    if explanation.see_also.len() > 0 {
+        out = add_section(out, colors, "See also");
+        let mut references : str = "";
+        for index in 0..explanation.see_also.len() {
+            let other : str = explanation.see_also[index];
+            let other_title : str = codes::title(other);
+            let separator : str = if index > 0 { ", " } else { "" };
+            references = f"{references}{separator}{paint(colors, other, CODE)} ({other_title})";
+        }
+        out = f"{out}{INDENT}{references}\n";
+    }
+    io::write_str(out);
+    true
+}
+
+fn add_section(out : str, colors : bool, title : str) -> str {
+    let painted : str = paint(colors, title, BOLD);
+    f"{out}\n{painted}\n"
+}
+
+fn paint(colors : bool, text : str, style : str) -> str {
+    if not colors or text.len() == 0 {
+        return text;
+    }
+    f"\u{1b}[{style}m{text}\u{1b}[0m"
+}
+
+// Linia przykładu z kolorami składni. W błędnym przykładzie (`fixed` = `false`) wszystko jest
+// przygaszone poza napisami (czerwone); w poprawionym — zielone poza komentarzami (przygaszone).
+fn paint_code(colors : bool, line : str, fixed : bool) -> str {
+    if not colors {
+        return line;
+    }
+    let plain : str = if fixed { SUGGESTION } else { DIM };
+    let mut out : str = "";
+    let mut position : usize = 0;
+    for region in highlight::highlight(line) {
+        // zabezpieczenie przed nakładającymi się fragmentami
+        if region.start < position or region.end > line.len() {
+            continue;
+        }
+        let style : str = match region.kind {
+            Highlight::String => if fixed { plain } else { BAD_STRING },
+            Highlight::Comment => if fixed { DIM } else { plain },
+            _ => plain,
+        };
+        out = f"{out}{paint(colors, line[position..region.start], plain)}{paint(colors, line[region.start..region.end], style)}";
+        position = region.end;
+    }
+    f"{out}{paint(colors, line[position..line.len()], plain)}"
+}
+
+// ---------- tekst ----------
+
+// Usuwa wspólne wcięcie oraz puste linie na początku i końcu.
+fn dedent(text : str) -> [str] {
+    let lines : [str] = split_lines(text);
+    let mut first : usize = 0;
+    while first < lines.len() and is_blank(lines[first]) {
+        first += 1;
+    }
+    let mut last : usize = lines.len();
+    while last > first and is_blank(lines[last - 1]) {
+        last -= 1;
+    }
+    let mut indent : usize = 0;
+    let mut found : bool = false;
+    for index in first..last {
+        if is_blank(lines[index]) {
+            continue;
+        }
+        let width : usize = leading_spaces(lines[index]);
+        if not found or width < indent {
+            indent = width;
+            found = true;
+        }
+    }
+    let mut result : [str] = [];
+    for index in first..last {
+        let line : str = lines[index];
+        let rest : str = if line.len() >= indent { line[indent..line.len()] } else { "" };
+        result.push(trim_end(rest));
+    }
+    result
+}
+
+// Łamie tekst na linie o szerokości co najwyżej `width` znaków.
+// Pusta linia w tekście rozdziela akapity.
+fn wrap(text : str, width : usize) -> [str] {
+    let mut lines : [str] = [];
+    let paragraphs : [str] = split_paragraphs(trim(text));
+    for index in 0..paragraphs.len() {
+        if index > 0 {
+            lines.push("");
+        }
+        let mut current : str = "";
+        for word in words(paragraphs[index]) {
+            if current.len() > 0 and char_count(current) + 1 + char_count(word) > width {
+                lines.push(current);
+                current = "";
+            }
+            current = if current.len() > 0 { f"{current} {word}" } else { word };
+        }
+        if current.len() > 0 {
+            lines.push(current);
+        }
+    }
+    lines
+}
+
+// Jak `str::lines` w Rust: bez końcowego `\n`, bez `\r` przed nim.
+fn split_lines(text : str) -> [str] {
+    let mut lines : [str] = [];
+    let mut start : usize = 0;
+    for index in 0..text.len() {
+        if text[index] == '\n' as u8 {
+            lines.push(without_carriage_return(text[start..index]));
+            start = index + 1;
+        }
+    }
+    if start < text.len() {
+        lines.push(without_carriage_return(text[start..text.len()]));
+    }
+    lines
+}
+
+fn without_carriage_return(line : str) -> str {
+    if line.len() > 0 and line[line.len() - 1] == '\r' as u8 {
+        return line[0..line.len() - 1];
+    }
+    line
+}
+
+// Akapity rozdzielone dokładnie przez `"\n\n"` (jak `split("\n\n")` w Rust).
+fn split_paragraphs(text : str) -> [str] {
+    let mut parts : [str] = [];
+    let mut start : usize = 0;
+    let mut index : usize = 0;
+    while index + 1 < text.len() {
+        if text[index] == '\n' as u8 and text[index + 1] == '\n' as u8 {
+            parts.push(text[start..index]);
+            index += 2;
+            start = index;
+        } else {
+            index += 1;
+        }
+    }
+    parts.push(text[start..text.len()]);
+    parts
+}
+
+fn words(text : str) -> [str] {
+    let mut result : [str] = [];
+    let mut start : usize = 0;
+    let mut inside : bool = false;
+    for index in 0..text.len() {
+        if is_space(text[index]) {
+            if inside {
+                result.push(text[start..index]);
+                inside = false;
+            }
+        } else if not inside {
+            start = index;
+            inside = true;
+        }
+    }
+    if inside {
+        result.push(text[start..text.len()]);
+    }
+    result
+}
+
+// Liczba znaków (nie bajtów) w tekście UTF-8.
+fn char_count(text : str) -> usize {
+    let mut count : usize = 0;
+    for index in 0..text.len() {
+        if text[index] & 192 != 128 {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn leading_spaces(line : str) -> usize {
+    let mut count : usize = 0;
+    while count < line.len() and is_space(line[count]) {
+        count += 1;
+    }
+    count
+}
+
+fn is_blank(line : str) -> bool = leading_spaces(line) == line.len();
+
+fn trim(text : str) -> str = trim_end(text[leading_spaces(text)..text.len()]);
+
+fn trim_end(text : str) -> str {
+    let mut end : usize = text.len();
+    while end > 0 and is_space(text[end - 1]) {
+        end -= 1;
+    }
+    text[0..end]
+}
+
+fn is_space(byte : u8) -> bool = byte == ' ' as u8 or byte == '\t' as u8 or byte == '\n' as u8 or byte == '\r' as u8;

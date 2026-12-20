@@ -1,0 +1,23 @@
+$ xore explain E0201
+--- exit: 0
+--- stdout
+E0201: library not found
+
+A `use import ...` names a library that is not in any library directory.
+
+Erroneous code
+    use import json;     // no lib/json/ directory
+
+Why this happens
+    Libraries are looked up in the `lib/` directory of the project and then
+    in the libraries shipped with xore (`core` and `std`). A library is a
+    directory with `lib.xro` (sources) or `lib.xrh` with `lib.xrb` (header
+    and compiled bitcode).
+
+How to fix
+    use import std::io;     // a library shipped with xore
+    use import json;        // after adding lib/json/lib.xro
+
+See also
+    E0200 (module not found)
+--- stderr

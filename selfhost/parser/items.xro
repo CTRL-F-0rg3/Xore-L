@@ -1,5 +1,5 @@
 // Elementy pliku: `use`, `#included`, funkcje, struktury, enumy, traity, `impl`, `type`, `const`.
-// Odpowiednik crates/xore_parser/src/items.rs.
+// Odpowiednik bootstrap/rust/crates/xore_parser/src/items.rs.
 
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::functions;

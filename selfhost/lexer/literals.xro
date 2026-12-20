@@ -1,12 +1,13 @@
 // Literały: liczby całkowite i zmiennoprzecinkowe, napisy i znaki.
 //
-// Odpowiednik crates/xore_lexer/src/literals.rs.
+// Odpowiednik bootstrap/rust/crates/xore_lexer/src/literals.rs.
 
 use crate::lexer::escapes;
 use crate::lexer::escapes::{Escape, EscapeProblem};
 use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::lexer::lexer;
 use crate::lexer::lexer::Lexer;
+use crate::lexer::nested;
 use crate::lexer::token::TokenKind;
 use crate::text::chars;
 
@@ -217,16 +218,29 @@ public fn string(mut lexer : Lexer) -> TokenKind {
 
 // Napis `f"..."` (wywoływany, gdy kursor stoi na `"` zaraz po `f`). Token trzyma surowy
 // tekst między cudzysłowami; `{...}` i sekwencje ucieczki rozkłada parser.
-// Gdy napis nie jest zamknięty, zostaje samo `f` jako nazwa (tak robi lekser w Rust).
+// Napisy i znaki wewnątrz `{...}` (np. `{join(names, ", ")}`) są pomijane w całości
+// (zobacz `nested.xro`). Gdy napis nie jest zamknięty, zostaje samo `f` jako nazwa.
 public fn format_string(mut lexer : Lexer, start : usize) -> TokenKind {
     lexer.cursor.bump(); // otwierający `"`
     let content_start : usize = lexer.cursor.pos;
+    // Ile `{` jest otwartych: w środku wartości `"` może zaczynać zagnieżdżony napis.
+    let mut depth : usize = 0;
 
     while true {
         if lexer.cursor.at_end() {
             let opening : Span = lexer.span_at(start, start + 2);
             lexer.report(unterminated_string(opening));
             return TokenKind::Ident("f");
+        }
+        let position : usize = lexer.cursor.pos;
+        if depth > 0 and nested::is_quote(lexer.cursor.text[position]) {
+            match nested::literal_end(lexer.cursor.text, position) {
+                some(end) => {
+                    lexer.cursor.pos = end;
+                    continue;
+                }
+                none => {}
+            }
         }
         let content_end : usize = lexer.cursor.pos;
         let c : char = lexer.cursor.bump();
@@ -235,6 +249,10 @@ public fn format_string(mut lexer : Lexer, start : usize) -> TokenKind {
         }
         if c == '\\' {
             escape_sequence(lexer);
+        } elif c == '{' {
+            depth += 1;
+        } elif c == '}' and depth > 0 {
+            depth -= 1;
         }
     }
     TokenKind::Invalid

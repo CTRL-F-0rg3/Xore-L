@@ -1,0 +1,5 @@
+// Błąd: literówka `f"{x"` — `{` nie jest zamknięte (cudzysłów kończy napis, a nie zaczyna nowy).
+fn main() -> unit {
+    let x : i32 = 1;
+    print(f"{x");
+}

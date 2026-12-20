@@ -1,5 +1,5 @@
 // Rejestr kodów błędów: kod → tytuł w nagłówku komunikatu (`error[E0101]: missing semicolon`).
-// Odpowiednik crates/xore_diagnostics/src/codes.rs (tytuły są te same; pełne wyjaśnienia
+// Odpowiednik bootstrap/rust/crates/xore_diagnostics/src/codes.rs (tytuły są te same; pełne wyjaśnienia
 // dla `xore explain` dodamy później).
 //
 // Przy dodawaniu kodu w Rust dopisz go też tutaj (test `selfhost_matches_rust_lexer_and_parser`

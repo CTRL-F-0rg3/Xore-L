@@ -1,0 +1,23 @@
+$ xore explain E0107
+--- exit: 0
+--- stdout
+E0107: invalid format string
+
+The `{...}` parts of an `f"..."` string are not balanced or are empty.
+
+Erroneous code
+    print(f"x = {x");       // `{` is never closed
+    print(f"set: {}");      // nothing inside `{}`
+
+Why this happens
+    In `f"..."` every `{` starts a value that is written into the text and
+    must be closed with `}`. To write the braces themselves, escape them:
+    `\{` and `\}`.
+
+How to fix
+    print(f"x = {x}");
+    print(f"set: \\{\\}");
+
+See also
+    E0100 (unexpected token)
+--- stderr

@@ -1,0 +1,4 @@
+$ xore analyze examples/bare/main.xore
+--- exit: 0
+--- stdout
+--- stderr

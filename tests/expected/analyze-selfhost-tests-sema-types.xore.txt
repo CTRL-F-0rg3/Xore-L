@@ -1,0 +1,309 @@
+$ xore analyze selfhost/tests/sema/types.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:7:29
+    |
+  6>
+  7> fn wrong_return() -> bool = 5;
+    |                             ^ expected `bool`, found `i32`
+  8>
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:10:19
+    |
+  9> fn main() -> unit {
+ 10>     let a : i32 = "text";
+    |                   ^^^^^^ expected `i32`, found `str`
+ 11>     let b : u8 = 300;
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0305]: literal out of range
+--> selfhost/tests/sema/types.xore:11:18
+    |
+ 10>     let a : i32 = "text";
+ 11>     let b : u8 = 300;
+    |                  ^^^ `300` does not fit in `u8`
+ 12>     let c : i8 = -129;
+    |
+= note: `u8` holds values from 0 to 255
+= docs: run xore explain E0305 for a detailed explanation
+
+error[E0305]: literal out of range
+--> selfhost/tests/sema/types.xore:12:19
+    |
+ 11>     let b : u8 = 300;
+ 12>     let c : i8 = -129;
+    |                   ^^^ `-129` does not fit in `i8`
+ 13>     let d : bool = 1 + true;
+    |
+= note: `i8` holds values from -128 to 127
+= docs: run xore explain E0305 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:13:24
+    |
+ 12>     let c : i8 = -129;
+ 13>     let d : bool = 1 + true;
+    |                    - this is `i32`
+    |                        ^^^^ expected `i32`, found `bool`
+ 14>     let e : f64 = 1.5 + 2;
+    |
+= note: both sides of `+` must have the same type
+= help: convert one side with `as`, e.g. `... as i32`
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:14:25
+    |
+ 13>     let d : bool = 1 + true;
+ 14>     let e : f64 = 1.5 + 2;
+    |                   --- this is `f64`
+    |                         ^ expected `f64`, found `i32`
+ 15>     let f : str = "a" - "b";
+    |
+= note: both sides of `+` must have the same type
+= help: convert one side with `as`, e.g. `... as f64`
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:15:19
+    |
+ 14>     let e : f64 = 1.5 + 2;
+ 15>     let f : str = "a" - "b";
+    |                   ^^^^^^^^^ cannot use `-` with `str`
+ 16>     let g : char = 'x' as str;
+    |
+= note: strings support `==`, `!=`, `<`, `<=`, `>` and `>=`
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0304]: invalid cast
+--> selfhost/tests/sema/types.xore:16:20
+    |
+ 15>     let f : str = "a" - "b";
+ 16>     let g : char = 'x' as str;
+    |                    ^^^^^^^^^^ cannot convert `char` to `str` with `as`
+ 17>     let h : i32 = 2.5;
+    |
+= docs: run xore explain E0304 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:17:19
+    |
+ 16>     let g : char = 'x' as str;
+ 17>     let h : i32 = 2.5;
+    |                   ^^^ expected `i32`, found `f64`
+ 18>     let i : u64 = -1;
+    |
+= help: convert it explicitly: `... as i32`
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0305]: literal out of range
+--> selfhost/tests/sema/types.xore:18:20
+    |
+ 17>     let h : i32 = 2.5;
+ 18>     let i : u64 = -1;
+    |                    ^ `-1` does not fit in `u64`
+ 19>     let j : bool = not 5;
+    |
+= note: `u64` holds values from 0 to 18446744073709551615
+= docs: run xore explain E0305 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:19:20
+    |
+ 18>     let i : u64 = -1;
+ 19>     let j : bool = not 5;
+    |                    ^^^^^ cannot apply `not` to `i32`
+ 20>     let k : i32 = -true;
+    |
+= note: `not` works on `bool`; for integers use `~`
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:20:19
+    |
+ 19>     let j : bool = not 5;
+ 20>     let k : i32 = -true;
+    |                   ^^^^^ cannot apply `-` to `bool`
+ 21>     let l : i32 = if true { 1 } else { "two" };
+    |
+= note: only signed integers and floating point numbers can be negated
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:21:40
+    |
+ 20>     let k : i32 = -true;
+ 21>     let l : i32 = if true { 1 } else { "two" };
+    |                                        ^^^^^ expected `i32`, found `str`
+ 22>     let m : [i32; 2] = [1, 2, 3];
+    |
+= note: all branches must have the same type
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:22:24
+    |
+ 21>     let l : i32 = if true { 1 } else { "two" };
+ 22>     let m : [i32; 2] = [1, 2, 3];
+    |                        ^^^^^^^^^ expected `[i32; 2]`, found `[i32; 3]`
+ 23>     let n : Pair = Pair { left: 1, right: true };
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:23:43
+    |
+ 22>     let m : [i32; 2] = [1, 2, 3];
+ 23>     let n : Pair = Pair { left: 1, right: true };
+    |                                           ^^^^ expected `i32`, found `bool`
+ 24>     let o : i32 = n.middle;
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0307]: no such field
+--> selfhost/tests/sema/types.xore:24:21
+    |
+ 23>     let n : Pair = Pair { left: 1, right: true };
+ 24>     let o : i32 = n.middle;
+    |                     ^^^^^^ `Pair` has no field `middle`
+ 25>     let p : i32 = add(1, 2, 3);
+    |
+= note: available fields: left, right
+= docs: run xore explain E0307 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/types.xore:25:29
+    |
+ 24>     let o : i32 = n.middle;
+ 25>     let p : i32 = add(1, 2, 3);
+    |                             ^ `add` takes 2 argument(s), this one is extra
+ 26>     let q : i32 = add(1);
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0306]: wrong number of arguments
+--> selfhost/tests/sema/types.xore:26:19
+    |
+ 25>     let p : i32 = add(1, 2, 3);
+ 26>     let q : i32 = add(1);
+    |                   ^^^^^^ missing argument for parameter `b` of `add`
+ 27>     let r : i32 = n.left.len();
+    |
+= docs: run xore explain E0306 for a detailed explanation
+
+error[E0308]: no such method
+--> selfhost/tests/sema/types.xore:27:26
+    |
+ 26>     let q : i32 = add(1);
+ 27>     let r : i32 = n.left.len();
+    |                          ^^^ `i32` has no method `len`
+ 28>     let s : Pair = Pair { left: 1 };
+    |
+= docs: run xore explain E0308 for a detailed explanation
+
+error[E0309]: missing struct fields
+--> selfhost/tests/sema/types.xore:28:20
+    |
+ 27>     let r : i32 = n.left.len();
+ 28>     let s : Pair = Pair { left: 1 };
+    |                    ^^^^^^^^^^^^^^^^ missing `right`
+ 29>     if 5 { print("x"); }
+    |
+= help: give every field a value, or copy the rest with `..other`
+= docs: run xore explain E0309 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:29:8
+    |
+ 28>     let s : Pair = Pair { left: 1 };
+ 29>     if 5 { print("x"); }
+    |        ^ expected `bool`, found `i32`
+ 30>     while "yes" {}
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:30:11
+    |
+ 29>     if 5 { print("x"); }
+ 30>     while "yes" {}
+    |           ^^^^^ expected `bool`, found `str`
+ 31>     let t : [str] = [1, 2];
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:31:22
+    |
+ 30>     while "yes" {}
+ 31>     let t : [str] = [1, 2];
+    |                      ^ expected `str`, found `i32`
+ 32>     let u : i32? = "maybe";
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:31:25
+    |
+ 30>     while "yes" {}
+ 31>     let t : [str] = [1, 2];
+    |                         ^ expected `str`, found `i32`
+ 32>     let u : i32? = "maybe";
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:32:20
+    |
+ 31>     let t : [str] = [1, 2];
+ 32>     let u : i32? = "maybe";
+    |                    ^^^^^^^ expected `i32?`, found `str`
+ 33>     let v : i32 = u ?? "zero";
+    |
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0300]: mismatched types
+--> selfhost/tests/sema/types.xore:33:24
+    |
+ 32>     let u : i32? = "maybe";
+ 33>     let v : i32 = u ?? "zero";
+    |                        ^^^^^^ expected `i32`, found `str`
+ 34>     let w : u32 = 1 << 40;
+    |
+= note: text is never converted to a number implicitly
+= docs: run xore explain E0300 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:35:24
+    |
+ 34>     let w : u32 = 1 << 40;
+ 35>     let x : i32 = 10 / 0.5;
+    |                   -- this is `i32`
+    |                        ^^^ expected `i32`, found `f64`
+ 36>     let y : f32 = 1.0 as f32 + 2.0 as f64;
+    |
+= note: both sides of `/` must have the same type
+= help: convert one side with `as`, e.g. `... as i32`
+= docs: run xore explain E0303 for a detailed explanation
+
+error[E0303]: invalid operator for type
+--> selfhost/tests/sema/types.xore:36:32
+    |
+ 35>     let x : i32 = 10 / 0.5;
+ 36>     let y : f32 = 1.0 as f32 + 2.0 as f64;
+    |                   ---------- this is `f32`
+    |                                ^^^^^^^^^^ expected `f32`, found `f64`
+ 37>     let z : bool = [1, 2] == [1, 2];
+    |
+= note: both sides of `+` must have the same type
+= help: convert one side with `as`, e.g. `... as f32`
+= docs: run xore explain E0303 for a detailed explanation
+
+error: could not compile `types` due to 28 previous errors

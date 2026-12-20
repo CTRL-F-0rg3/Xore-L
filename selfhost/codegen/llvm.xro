@@ -1,4 +1,4 @@
-// Cienka warstwa nad C API LLVM (biblioteka `llvm_c`). Odpowiednik crates/xore_codegen/src/llvm.rs.
+// Cienka warstwa nad C API LLVM (biblioteka `llvm_c`). Odpowiednik bootstrap/rust/crates/xore_codegen/src/llvm.rs.
 //
 // Dzięki niej reszta generatora czyta się jak zwykły kod: `llvm::add(l, a, b)`,
 // `llvm::branch(l, block)`... Uchwyty LLVM (wartości, typy, bloki) to `usize`.

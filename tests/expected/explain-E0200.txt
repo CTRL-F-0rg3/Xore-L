@@ -1,0 +1,22 @@
+$ xore explain E0200
+--- exit: 0
+--- stdout
+E0200: module not found
+
+A `use crate::...` path points to a module that has no source file.
+
+Erroneous code
+    use crate::models::User;     // there is no models.xro next to main.xore
+
+Why this happens
+    Modules of a project are files. `use crate::models` looks for
+    `models.xro`, `models.xore` or `models.xrh` in the directory of the main
+    file, and `crate::a::b` looks in the subdirectory `a/`.
+
+How to fix
+    // create models.xro next to main.xore, then:
+    use crate::models::User;
+
+See also
+    E0201 (library not found), E0203 (cannot find name)
+--- stderr

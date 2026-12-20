@@ -1,0 +1,5 @@
+$ xore ast selfhost/tests/errors/no_newline.xro
+--- exit: 0
+--- stdout
+(fn main () -> unit { (let x : i32 (<< 1 2)); })
+--- stderr

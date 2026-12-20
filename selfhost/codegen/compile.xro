@@ -1,5 +1,5 @@
 // Generator kodu jako całość: HIR → moduły LLVM → pliki `.xrb` → jeden połączony moduł.
-// Odpowiednik crates/xore_codegen/src/lib.rs.
+// Odpowiednik bootstrap/rust/crates/xore_codegen/src/lib.rs.
 //
 // Przebieg:
 // 1. `generate` — każdy moduł xore staje się osobnym modułem LLVM (zapisywanym jako `.xrb`),
@@ -31,6 +31,7 @@ use crate::codegen::types::Types;
 use crate::sema::analyzer;
 use crate::sema::analyzer::Analyzer;
 use crate::text::path;
+use crate::text::status;
 
 public struct Options {
     // Z systemem operacyjnym (i biblioteką C) czy bez (`.elf`, `.bin`).
@@ -42,6 +43,8 @@ public struct Options {
     public with_entry        : bool,
     // Czy generować też moduły bibliotek (`core`, `std`), czy tylko kod projektu.
     public include_libraries : bool,
+    // Czy wypisywać `Compiling <moduł>` przy każdym generowanym module.
+    public progress          : bool,
 }
 
 // Wygenerowany moduł LLVM odpowiadający jednemu modułowi xore (np. `app.models`, `xore.entry`).
@@ -88,6 +91,9 @@ public fn generate(mut a : Analyzer, options : Options, mut error : str) -> Comp
             continue;
         }
         let name : str = join(a.modules[id].path, ".");
+        if options.progress {
+            status::highlighted("Compiling", join(a.modules[id].path, "::"));
+        }
         gen::start_module(g, llvm::new(context, name), options.hosted);
         gen::generate_module(g, a, id);
         units.push(Unit { name, l: g.l });

@@ -1,0 +1,25 @@
+$ xore ast lib/std/fs.xro
+--- exit: 0
+--- stdout
+(fn extern fopen (path : usize, mode : str) -> usize ;)
+(fn extern fseek (file : usize, offset : i64, origin : i32) -> i32 ;)
+(fn extern ftell (file : usize) -> i64 ;)
+(fn extern fread (buffer : usize, size : usize, count : usize, file : usize) -> usize ;)
+(fn extern fclose (file : usize) -> i32 ;)
+(fn extern calloc (count : usize, size : usize) -> usize ;)
+(fn extern free (pointer : usize) -> unit ;)
+(fn extern realpath (path : usize, resolved : usize) -> usize ;)
+(fn extern opendir (path : usize) -> usize ;)
+(fn extern closedir (directory : usize) -> i32 ;)
+(fn extern access (path : usize, mode : i32) -> i32 ;)
+(fn extern xore_c_string (text : str, length : usize) -> usize ;)
+(fn extern xore_pointer_text (pointer : usize) -> str ;)
+(const SEEK_SET : i32 0)
+(const SEEK_END : i32 2)
+(const F_OK : i32 0)
+(fn public read_file (path : str) -> str ! str { (let c_path : usize (call xore_c_string path (.len path))); (let file : usize (call fopen c_path "rb")); (call free c_path); (if ((== file 0) { (fail "cannot open the file"); })); (call fseek file 0 SEEK_END); (let size : i64 (call ftell file)); (call fseek file 0 SEEK_SET); (if ((< size 0) { (call fclose file); (fail "cannot read the file"); })); (let buffer : usize (call calloc (+ (as size usize) 1) 1)); (let read : usize (call fread buffer 1 (as size usize) file)); (call fclose file); (if ((!= read (as size usize)) { (fail "cannot read the whole file"); })); (let text : str (call xore_pointer_text buffer)); (if ((!= (.len text) read) { (fail "the file contains a zero byte, so it is not a text file"); })); text })
+(fn public exists (path : str) -> bool { (let c_path : usize (call xore_c_string path (.len path))); (let found : bool (== (call access c_path F_OK) 0)); (call free c_path); found })
+(fn public is_dir (path : str) -> bool { (let c_path : usize (call xore_c_string path (.len path))); (let directory : usize (call opendir c_path)); (call free c_path); (if ((== directory 0) { (return false); })); (call closedir directory); true })
+(fn public is_file (path : str) -> bool = (and (call exists path) (not (call is_dir path))))
+(fn public canonicalize (path : str) -> str? { (let c_path : usize (call xore_c_string path (.len path))); (let resolved : usize (call realpath c_path 0)); (call free c_path); (if ((== resolved 0) { (return none); })); (call some (call xore_pointer_text resolved)) })
+--- stderr

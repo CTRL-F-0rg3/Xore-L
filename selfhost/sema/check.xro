@@ -1,5 +1,5 @@
 // Sprawdzanie ciał funkcji: stan (zmienne, zakresy), ciało funkcji, bloki i instrukcje.
-// Wynik to HIR. Odpowiednik crates/xore_sema/src/check/mod.rs.
+// Wynik to HIR. Odpowiednik bootstrap/rust/crates/xore_sema/src/check/mod.rs.
 //
 // - `check.xro`       — stan, ciało funkcji, bloki i instrukcje
 // - `expressions.xro` — wyrażenia: literały, nazwy, operatory, `as`

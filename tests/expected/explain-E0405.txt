@@ -1,0 +1,27 @@
+$ xore explain E0405
+--- exit: 0
+--- stdout
+E0405: `else` block does not leave the function
+
+The `else` block of `where ... else` can finish normally.
+
+Erroneous code
+    fn port(text : str)
+        where n : u16 = parse_port(text) else { print("bad"); }
+        -> u16
+    { n }
+
+Why this happens
+    The `else` block runs when the value is missing, so there is nothing to
+    bind to the name afterwards. The block must leave the function with
+    `return` or `fail`.
+
+How to fix
+    fn port(text : str)
+        where n : u16 = parse_port(text) else { return 80; }
+        -> u16
+    { n }
+
+See also
+    E0310 (unhandled error)
+--- stderr

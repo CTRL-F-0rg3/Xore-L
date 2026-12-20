@@ -1,4 +1,4 @@
-// Argumenty `build` / `run`. Odpowiednik crates/xore/src/options.rs.
+// Argumenty `build` / `run`. Odpowiednik bootstrap/rust/crates/xore/src/options.rs.
 
 use crate::codegen::target::OptLevel;
 

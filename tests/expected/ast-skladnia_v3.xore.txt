@@ -1,0 +1,102 @@
+$ xore ast skladnia_v3.xore
+--- exit: 0
+--- stdout
+(use crate models::User)
+(use crate utils::{math, strings})
+(use crate config as cfg)
+(use import json)
+(use import http::client)
+(use import collections::{Map, Set})
+(use import mathlib as ml)
+(let x : i32 123);
+(let name : str "xore");
+(let pi : f64 3.14159);
+(let flag : bool true);
+(let ch : char 'x');
+(let nothing : unit ());
+(let inferred 42);
+(let mut counter : u64 0);
+(+= counter 1);
+(const MAX_SIZE : usize 1024)
+(let a : i8 (- 1));
+(let b : u16 255);
+(let c : u64 170);
+(let d : f32 1.5e3);
+(let big : i128 1000000000000);
+(let f : f64 (as x f64));
+(let n : u8 (? (.try_as<u8> 300)));
+(let w : u8 (.wrapping_as<u8> 300));
+(let s : str (.to_str x));
+(let p : i32 (? (.parse<i32> "123")));
+(let u : User (.into raw));
+(let arr : [i32; 5] [1 2 3 4 5]);
+(let dyn : [i32] [1 2 3]);
+(let zeros : [i32; 8] [0; 8]);
+(let matrix : [[i32; 3]; 3] [[1 0 0] [0 1 0] [0 0 1]]);
+(let slice : [i32] (index arr (.. 1 4)));
+(let first : i32 (index arr 0));
+(let tup : (i32, str, f64) (tuple 1 "dwa" 3.0));
+(let dict : Map<str, i32> (map ("a" 1) ("b" 2)));
+(let range (.. 0 10));
+(let incl (..= 0 10));
+(fn add (a : i32, b : i32) -> i32 { (+ a b) })
+(fn square (n : i32) -> i32 = (* n n))
+(fn greet (name : str, greeting : str = "Hej") -> unit { (call print "{greeting}, {name}!"); })
+(fn public api_call () -> unit { })
+(fn helper () -> unit { })
+(fn pure sum (a : i32, b : i32) -> i32 = (+ a b))
+(fn const size () -> usize = 64)
+(fn inline fast (n : i32) -> i32 = (<< n 1))
+(fn async fetch (url : str) -> str ! HttpError { (? (await (call client::get url))) })
+(fn public pure pi_val () -> f64 = 3.14159)
+(fn extern c_abs (n : i32) -> i32 ;)
+(fn clamp (v : i32, lo : i32, hi : i32) (guard (< v lo) { (return lo); }) (guard (> v hi) { (return hi); }) -> i32 { v })
+(fn circle_area (r : f64) (where sq : f64 (* r r)) (where a : f64 (* pi sq)) -> f64 { a })
+(fn first_even (items : [i32]) (where x : i32 (.find items (|n| (== (% n 2) 0))) else { (return none); }) -> i32? { (call some x) })
+(fn public pure parse_port (input : str) (guard (.is_empty input) { (fail "pusty napis"); }) (guard (> (.len input) 5) { (fail "za długi"); }) (where n : u32 (.parse<u32> input) else { (fail "to nie liczba"); }) (where port : u16 (.try_as<u16> n) else { (fail "poza zakresem"); }) -> u16 ! str { port })
+(impl Point
+    (fn public scaled (self, k : f64) (guard (== k 1.0) { (return self); }) (where nx : f64 (* (. self x) k)) (where ny : f64 (* (. self y) k)) -> Self { (new Self (x nx) (y ny)) })
+)
+(fn fib (| (0) -> u64 = 0) (| (1) -> u64 = 1) (| (n : u64) -> u64 = (+ (call fib (- n 1)) (call fib (- n 2)))))
+(fn isqrt (n : i64) (requires (>= n 0)) (ensures (|r| (and (<= (* r r) n) (> (* (+ r 1) (+ r 1)) n)))) -> i64 { 0 })
+(fn max_of <T> (a : T, b : T) (where T : Ord) -> T { (if ((> a b) { a }) (else { b })) })
+(let double (|n : i32| -> i32 { (* n 2) }));
+(let inc (|n| (+ n 1)));
+(fn apply (f : fn(i32) -> i32, v : i32) -> i32 = (call f v))
+(fn compose <A, B, C> (f : fn(A) -> B, g : fn(B) -> C) -> fn(A) -> C { (|x| (call g (call f x))) })
+(fn mul (a : i32) (b : i32) -> i32 = (* a b))
+(let triple (call mul 3));
+(let r (call triple 5));
+(let result : i32 (|> (|> (|> [1 2 3 4 5] (call map (|n| (* n 2)))) (call filter (|n| (> n 4)))) (call fold 0 (|acc, n| (+ acc n)))));
+(let label : str (if ((> x 100) { "duże" }) ((> x 10) { "średnie" }) (else { "małe" })));
+(let kind : str (match x (0 => "zero") (1..=9 => "cyfra") (n if (< n 0) => "ujemna") (_ => "inne")));
+(for i (.. 0 10) { (if ((== i 3) { continue; })); (if ((== i 8) { break; })); (call print i); });
+(while (< counter 10) { (+= counter 1); });
+(struct Point (x : f64) (y : f64))
+(enum Shape (Circle f64) (Rect f64 f64) Empty)
+(type Id u64)
+(fn area (s : Shape) -> f64 { (match s (Shape::Circle(r) => (* pi (** r 2))) (Shape::Rect(w, h) => (* w h)) (Shape::Empty => 0.0)) })
+(let p (new Point (x 1.0) (y 2.0)));
+(let q (new Point (x 5.0) ..p));
+(let Point { x: px, y: py } p);
+(trait Describe
+    (fn describe (self) -> str ;)
+)
+(impl Describe for Point
+    (fn describe (self) -> str = "Point({self.x}, {self.y})")
+)
+(impl Point
+    (fn public new (x : f64, y : f64) -> Point = (new Point x y))
+)
+(fn first_of <T> (items : [T]) -> T? { (if ((== (.len items) 0) { none }) (else { (call some (index items 0)) })) })
+(let maybe : i32? none);
+(let val : i32 (?? maybe 42));
+(let len (?.abs maybe));
+(fn divide (a : f64, b : f64) -> f64 ! str { (if ((== b 0.0) { (fail "dzielenie przez zero"); })); (/ a b) })
+(let ok : f64 (? (call divide 4.0 2.0)));
+(let alt : f64 (catch (call divide 1.0 0.0) 0.0));
+(let math1 (+ (** 2 8) (% 17 5)));
+(let logic (or (and (> x 3) (not flag)) false));
+(let bits (| (& 10 6) (^ (<< 1 4) (~ a))));
+(fn public main () -> unit ! str { (call print "Witaj w xore lang!"); (let data (? (call json::parse "{\"a\": 1}"))); (call print data); })
+--- stderr

@@ -1,0 +1,11 @@
+$ xore build tests/programs/format_nesting.xore --out-dir OUT/program-format_nesting
+--- exit: 0
+--- stdout
+   Compiling format_nesting
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling format_nesting (x86_64-pc-linux-gnu)
+     Created OUT/program-format_nesting/format_nesting
+    Finished
+--- stderr

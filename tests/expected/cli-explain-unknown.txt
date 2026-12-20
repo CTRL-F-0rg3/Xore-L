@@ -1,0 +1,5 @@
+$ xore explain E9999
+--- exit: 1
+--- stdout
+--- stderr
+`E9999` is not a known error code

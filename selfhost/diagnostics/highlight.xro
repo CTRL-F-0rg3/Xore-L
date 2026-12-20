@@ -1,5 +1,5 @@
 // Kolorowanie składni w liniach kodu pokazywanych przy błędach.
-// Odpowiednik crates/xore_lexer/src/highlight.rs.
+// Odpowiednik bootstrap/rust/crates/xore_lexer/src/highlight.rs.
 
 use crate::lexer::lexer;
 use crate::lexer::lexer::Lexer;

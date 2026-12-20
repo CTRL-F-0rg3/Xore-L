@@ -1,0 +1,15 @@
+$ xore ast tests/errors/unexpected_underscore.xore
+--- exit: 1
+--- stdout
+(fn main () -> unit { (let a : i32 (match 1 (1 => 5) (_ => 6))); })
+--- stderr
+error[E0100]: unexpected token
+--> tests/errors/unexpected_underscore.xore:5:9
+    |
+  4>         1 => 5
+  5>         _ => 6,
+    |         ^ expected `,` between match arms, found `_`
+  6>     };
+    |
+= docs: run xore explain E0100 for a detailed explanation
+

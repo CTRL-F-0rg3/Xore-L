@@ -1,4 +1,4 @@
-// `build`: plik źródłowy → plik wykonywalny. Odpowiednik crates/xore/src/build.rs.
+// `build`: plik źródłowy → plik wykonywalny. Odpowiednik bootstrap/rust/crates/xore/src/build.rs.
 //
 //     wczytanie (loader) → analiza (sema) → LLVM IR (codegen) → build/<rodzaj>/xrb/*.xrb
 //       → połączenie modułów → optymalizacja → .o → linker → program / .elf → .bin
@@ -42,6 +42,7 @@ use crate::sema::analyzer::{Analyzer, AnalyzeOptions};
 use crate::sema::collect;
 use crate::text::path;
 use crate::text::stderr;
+use crate::text::status;
 
 // Wynik udanego budowania.
 public struct Built {
@@ -111,7 +112,7 @@ public fn build(options : BuildOptions) -> Built? {
     let hundredths : u64 = (elapsed + 5000000) / 10000000;
     let fraction : u64 = hundredths % 100;
     let padding : str = if fraction < 10 { "0" } else { "" };
-    status("Finished", f"in {hundredths / 100}.{padding}{fraction}s");
+    status::line("Finished", f"in {hundredths / 100}.{padding}{fraction}s");
     some(built)
 }
 
@@ -151,6 +152,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         optimization: options.optimization,
         with_entry: not options.library,
         include_libraries: not options.library,
+        progress: true,
     };
     let mut error : str = "";
     let compilation : Compilation = compile::generate(a, codegen_options, error) ?? {
@@ -158,7 +160,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         return none;
     };
     let triple : str = compilation.machine.triple;
-    status("Compiling", f"{state.name}{label} ({triple})");
+    status::line("Compiling", f"{state.name}{label} ({triple})");
 
     let directory : str = match flavor {
         Flavor::Hosted => "exe",
@@ -286,13 +288,13 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
             };
             let load_at : str = hex(image.load_address);
             let entry : str = hex(image.entry);
-            status("Image", f"{bin} (load at {load_at}, entry {entry}, {image.size} bytes)");
+            status::line("Image", f"{bin} (load at {load_at}, entry {entry}, {image.size} bytes)");
             produced.push(bin);
         }
     }
 
     for file in produced {
-        status("Created", file);
+        status::line("Created", file);
     }
     some(FlavorResult { executable })
 }
@@ -354,15 +356,6 @@ fn report_on(state : Build, files : [SourceFile], code : str, result : str?) -> 
     let message : str = result ?? return false;
     report_global(state, files, code, message);
     true
-}
-
-// `Compiling`, `Created`... wyrównane do prawej na 12 znakach, jak `{:>12}` w Rust.
-public fn status(label : str, text : str) -> unit {
-    let mut line : str = "";
-    for _ in label.len()..12 {
-        line = f"{line} ";
-    }
-    print(f"{line}{label} {text}");
 }
 
 // `0x1000`, jak `{:#x}` w Rust.

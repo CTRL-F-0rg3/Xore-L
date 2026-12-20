@@ -1,0 +1,94 @@
+// Test: listy struktur, enumy z danymi (rekurencyjnie), `T?`, `mut` parametry, listy list, napisy.
+struct Item {
+    name  : str,
+    price : f64,
+    tags  : [str],
+}
+
+enum Shape {
+    Circle(f64),
+    Rect(f64, f64),
+    Group([Shape]),
+}
+
+fn area(shape : Shape) -> f64 = match shape {
+    Shape::Circle(r) => 3.0 * r * r,
+    Shape::Rect(w, h) => w * h,
+    Shape::Group(items) => {
+        let mut total : f64 = 0.0;
+        for item in items {
+            total += area(item);
+        }
+        total
+    }
+};
+
+fn find(items : [Item], name : str) -> Item? {
+    for item in items {
+        if item.name == name {
+            return some(item.clone());
+        }
+    }
+    none
+}
+
+fn add_tag(mut item : Item, tag : str) -> unit {
+    item.tags.push(tag);
+}
+
+fn fib(n : u64) -> u64 = if n < 2 { n } else { fib(n - 1) + fib(n - 2) };
+
+fn classify(word : str) -> str = match word {
+    "a" | "an" | "the" => "article",
+    "xore" => "language",
+    _ => "word",
+};
+
+fn main() -> unit {
+    let mut items : [Item] = [];
+    items.push(Item { name: "apple", price: 1.5, tags: [] });
+    items.push(Item { name: "pear", price: 2.25, tags: ["fruit"] });
+    add_tag(items[0], "red");
+    add_tag(items[0], "sweet");
+    print(f"{items[0].name}: {items[0].tags.len()} tags, first {items[0].tags[0]}");
+
+    let found : Item = find(items, "pear") ?? Item { name: "none", price: 0.0, tags: [] };
+    print(f"found {found.name} for {found.price}");
+    let missing : Item? = find(items, "plum");
+    match missing {
+        some(item) => print(f"unexpected {item.name}"),
+        none => print("plum missing"),
+    }
+
+    let group : Shape = Shape::Group([Shape::Circle(1.0), Shape::Rect(2.0, 3.0), Shape::Group([Shape::Rect(1.0, 1.0)])]);
+    print(f"area {area(group)}");
+    print(f"fib {fib(20)}");
+    for word in ["the", "xore", "code"] {
+        print(f"{word} -> {classify(word)}");
+    }
+
+    let mut grid : [[i32]] = [];
+    for row in 0..3 {
+        let mut line : [i32] = [];
+        for col in 0..3 {
+            line.push(row * 3 + col);
+        }
+        grid.push(line);
+    }
+    grid[1][1] = 100;
+    let mut sum : i32 = 0;
+    for line in grid {
+        for value in line {
+            sum += value;
+        }
+    }
+    print(f"grid sum {sum}");
+
+    let text : str = "Hello, xore";
+    print(f"{text.len()} {text[0..5]} {text[7..text.len()]}");
+    let mut copy : [Item] = items.clone();
+    copy[1].price = 9.0;
+    print(f"{items[1].price} {copy[1].price}");
+    let popped : Item = copy.pop() ?? Item { name: "", price: 0.0, tags: [] };
+    print(f"popped {popped.name}, left {copy.len()}");
+}

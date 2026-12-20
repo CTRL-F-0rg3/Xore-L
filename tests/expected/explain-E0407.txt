@@ -1,0 +1,21 @@
+$ xore explain E0407
+--- exit: 0
+--- stdout
+E0407: missing `main` function
+
+A program has no `main` function in its main file.
+
+Erroneous code
+    // main.xore
+    fn start() -> unit {}
+
+Why this happens
+    Execution starts at `main` in the file passed to `xore build`. To build
+    a library without `main`, use `xore build --lib`.
+
+How to fix
+    fn main() -> unit {}
+
+See also
+    E0408 (invalid `main` signature)
+--- stderr

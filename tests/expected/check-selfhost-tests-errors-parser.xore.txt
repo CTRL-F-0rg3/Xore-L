@@ -1,0 +1,166 @@
+$ xore check selfhost/tests/errors/parser.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:1:7
+    |
+  1> fn a( -> i32 { 0 }
+    |       ^^ expected a parameter name, found `->`
+  2> fn b() -> i32 { let x : i32 = 1 x }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0101]: missing semicolon
+--> selfhost/tests/errors/parser.xore:2:32
+    |
+  1> fn a( -> i32 { 0 }
+  2> fn b() -> i32 { let x : i32 = 1 x }
+    |                                ^ expected `;` here
+  3> struct S { a : i32 b : i32 }
+    |
+= help: end the statement with `;`
+= docs: run xore explain E0101 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:3:20
+    |
+  2> fn b() -> i32 { let x : i32 = 1 x }
+  3> struct S { a : i32 b : i32 }
+    |          - to close this `{`
+    |                    ^ expected `}`, found identifier `b`
+  4> enum E { A, B(, }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:3:28
+    |
+  2> fn b() -> i32 { let x : i32 = 1 x }
+  3> struct S { a : i32 b : i32 }
+    |                            ^ expected an expression, found `}`
+  4> enum E { A, B(, }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:4:15
+    |
+  3> struct S { a : i32 b : i32 }
+  4> enum E { A, B(, }
+    |               ^ expected a type, found `,`
+  5> fn c() -> [i32 { 0 }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:4:17
+    |
+  3> struct S { a : i32 b : i32 }
+  4> enum E { A, B(, }
+    |                 ^ expected an expression, found `}`
+  5> fn c() -> [i32 { 0 }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:5:16
+    |
+  4> enum E { A, B(, }
+  5> fn c() -> [i32 { 0 }
+    |           - to close this `[`
+    |                ^ expected `]`, found `{`
+  6> use foo;
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:6:5
+    |
+  5> fn c() -> [i32 { 0 }
+  6> use foo;
+    |     ^^^ expected `crate` or `import`, found identifier `foo`
+  7> impl S { fn d(self) -> i32 = 1 }
+    |
+= note: `use crate::...` refers to this project, `use import ...` to a library in `lib/`
+= help: for example: use crate::models::User;
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0101]: missing semicolon
+--> selfhost/tests/errors/parser.xore:7:31
+    |
+  6> use foo;
+  7> impl S { fn d(self) -> i32 = 1 }
+    |                               ^ expected `;` here
+  8> fn e() -> i32 { match 1 { 1 => 2 3 => 4 } }
+    |
+= help: end the statement with `;`
+= docs: run xore explain E0101 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:8:34
+    |
+  7> impl S { fn d(self) -> i32 = 1 }
+  8> fn e() -> i32 { match 1 { 1 => 2 3 => 4 } }
+    |                                  ^ expected `,` between match arms, found number `3`
+  9> fn f() -> i32 { (1 + 2 }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:9:24
+    |
+  8> fn e() -> i32 { match 1 { 1 => 2 3 => 4 } }
+  9> fn f() -> i32 { (1 + 2 }
+    |                 - to close this `(`
+    |                        ^ expected `)`, found `}`
+ 10> fn g() -> List<i32 { 0 }
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0100]: unexpected token
+--> selfhost/tests/errors/parser.xore:10:20
+    |
+  9> fn f() -> i32 { (1 + 2 }
+ 10> fn g() -> List<i32 { 0 }
+    |               - to close this `<`
+    |                    ^ expected `>`, found `{`
+ 11> pure pure fn h() {}
+    |
+= docs: run xore explain E0100 for a detailed explanation
+
+error[E0102]: missing return type
+--> selfhost/tests/errors/parser.xore:11:17
+    |
+ 10> fn g() -> List<i32 { 0 }
+ 11> pure pure fn h() {}
+    |              - function `h` has no return type
+    |                 ^ expected `-> Type` here
+ 12> fn i() -> i32 { f"abc{}" ; f"{1" ; 0 }
+    |
+= help: if it returns nothing, write: -> unit
+= docs: run xore explain E0102 for a detailed explanation
+
+error[E0107]: invalid format string
+--> selfhost/tests/errors/parser.xore:12:22
+    |
+ 11> pure pure fn h() {}
+ 12> fn i() -> i32 { f"abc{}" ; f"{1" ; 0 }
+    |                      ^^ expected a value inside `{}`
+ 13> let top : i32 = 1;
+    |
+= help: write the braces themselves as `\{\}`
+= docs: run xore explain E0107 for a detailed explanation
+
+error[E0107]: invalid format string
+--> selfhost/tests/errors/parser.xore:12:30
+    |
+ 11> pure pure fn h() {}
+ 12> fn i() -> i32 { f"abc{}" ; f"{1" ; 0 }
+    |                              ^ this `{` is never closed
+ 13> let top : i32 = 1;
+    |
+= help: close the value with `}`, or write `\{` for the brace itself
+= docs: run xore explain E0107 for a detailed explanation
+
+error: could not compile `parser` due to 15 previous errors

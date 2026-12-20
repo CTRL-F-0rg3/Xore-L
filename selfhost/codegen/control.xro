@@ -1,5 +1,5 @@
 // Sterowanie: `if`, `match`, pętle i obsługa błędów (`?`, `catch`, `??`).
-// Odpowiednik crates/xore_codegen/src/control.rs.
+// Odpowiednik bootstrap/rust/crates/xore_codegen/src/control.rs.
 
 use crate::codegen::expressions;
 use crate::codegen::expressions::CountLoop;

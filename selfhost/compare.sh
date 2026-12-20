@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Porównuje wynik kompilatora w xore (selfhost) z kompilatorem w Rust.
+# Porównuje wynik kompilatora w xore (selfhost) z archiwalnym kompilatorem w Rust
+# (bootstrap/rust; potrzebny cargo). Bez Rusta selfhost sprawdza tests/run.sh.
 #
 # Użycie: selfhost/compare.sh tokens|ast|modules|analyze|build [pliki...]
 #   tokens  — tokeny z leksera (`xore tokens`)
@@ -30,8 +31,9 @@ case "$command" in
 esac
 shift
 
-cargo build --release --quiet
-(cd selfhost && ../target/release/xore build main.xore > /dev/null)
+rust=./bootstrap/rust/target/release/xore
+cargo build --release --quiet --manifest-path bootstrap/rust/Cargo.toml
+(cd selfhost && "../$rust" build main.xore > /dev/null)
 
 if [ $# -gt 0 ]; then
     files=("$@")
@@ -75,7 +77,7 @@ if [ "$command" = "analyze" ]; then
 fi
 
 for file in "${files[@]}"; do
-    run ./target/release/xore rust
+    run "$rust" rust
     run ./selfhost/build/main xore
     different=""
     for part in $parts; do

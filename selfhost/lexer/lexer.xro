@@ -1,7 +1,7 @@
 // Główna pętla leksera: białe znaki, komentarze, nazwy, dyrektywy i operatory.
 // Literały (liczby, napisy, znaki) są w `literals.xro`.
 //
-// Odpowiednik crates/xore_lexer/src/lexer.rs. Lekser nie zatrzymuje się na pierwszym błędzie,
+// Odpowiednik bootstrap/rust/crates/xore_lexer/src/lexer.rs. Lekser nie zatrzymuje się na pierwszym błędzie,
 // tylko pomija błędny fragment i czyta dalej, żeby zgłosić od razu wszystkie problemy w pliku.
 //
 // Użycie:

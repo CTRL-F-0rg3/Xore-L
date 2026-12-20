@@ -1,4 +1,4 @@
-// Bloki i instrukcje. Odpowiednik crates/xore_parser/src/statements.rs.
+// Bloki i instrukcje. Odpowiednik bootstrap/rust/crates/xore_parser/src/statements.rs.
 
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::expressions;
@@ -182,7 +182,7 @@ fn is_block_like(p : Parser, expr : ExprId) -> bool {
     }
 }
 
-fn assign_operator(kind : TokenKind) -> AssignOp? {
+public fn assign_operator(kind : TokenKind) -> AssignOp? {
     match kind {
         TokenKind::Eq => some(AssignOp::Assign),
         TokenKind::PlusEq => some(AssignOp::Add),

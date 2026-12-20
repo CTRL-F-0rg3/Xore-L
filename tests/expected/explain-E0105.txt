@@ -1,0 +1,24 @@
+$ xore explain E0105
+--- exit: 0
+--- stdout
+E0105: unclosed delimiter
+
+An opening `(`, `[` or `{` has no matching closing delimiter.
+
+Erroneous code
+    fn main() -> unit {
+        print("hi");
+
+Why this happens
+    Delimiters must be balanced. The file ended while the parser was still
+    looking for the closing delimiter, so the error points at the opening
+    one.
+
+How to fix
+    fn main() -> unit {
+        print("hi");
+    }
+
+See also
+    E0100 (unexpected token)
+--- stderr

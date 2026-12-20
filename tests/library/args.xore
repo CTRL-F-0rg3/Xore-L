@@ -1,0 +1,9 @@
+// Program do testu `xore run` (tests/run.sh): wypisuje argumenty i kończy się kodem 3.
+use import std::env;
+
+fn main() -> i32 {
+    for index in 1..env::arg_count() {
+        print(f"argument {index}: {env::arg(index)}");
+    }
+    3
+}

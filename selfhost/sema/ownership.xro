@@ -1,5 +1,5 @@
 // Analiza własności: przeniesienia wartości z listami `[T]` i ich bezpieczeństwo.
-// Odpowiednik crates/xore_sema/src/ownership.rs.
+// Odpowiednik bootstrap/rust/crates/xore_sema/src/ownership.rs.
 //
 // Działa na gotowym HIR jednej funkcji, po sprawdzeniu typów. Wartość typu z listą
 // (`analyzer::is_owned`) ma jednego właściciela:

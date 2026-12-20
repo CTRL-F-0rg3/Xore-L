@@ -1,0 +1,5 @@
+$ xore --version
+--- exit: 0
+--- stdout
+xore 0.1.0 (LLVM *, selfhost)
+--- stderr

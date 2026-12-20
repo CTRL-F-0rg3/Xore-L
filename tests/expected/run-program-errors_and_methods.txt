@@ -1,0 +1,13 @@
+total 15 history 5 last 15
+parsed 1234
+bad -1
+even 8 -7
+n 7
+shadow 20
+u8 253
+3.5 3 -3 -1 1024
+flags 18
+char ż 380
+cmp true true
+error: not a digit: z
+--- exit: 1

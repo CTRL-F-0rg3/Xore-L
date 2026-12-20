@@ -1,0 +1,34 @@
+// Biblioteka do testu `build --lib` (tests/run.sh): stałe, struktury, enumy, wartości domyślne,
+// tryby parametrów, funkcja wieloklauzulowa i metody — publiczne i prywatne.
+public const LIMIT : i32 = 10;
+
+public struct Point {
+    public x : i32,
+    public y : i32,
+}
+
+public enum Shape {
+    Dot,
+    Line(i32),
+}
+
+public fn add(a : i32, b : i32 = 2) -> i32 = a + b;
+
+public fn checked(mut out : [i32], own name : str) -> i32 ! str {
+    if name.len() == 0 {
+        fail "empty";
+    }
+    out.push(1);
+    1
+}
+
+public fn fib | (0) -> u64 = 0;
+             | (1) -> u64 = 1;
+             | (n : u64) -> u64 = fib(n - 1) + fib(n - 2);
+
+fn hidden() -> i32 = 3;
+
+impl Point {
+    public fn sum(self) -> i32 = self.x + self.y;
+    fn secret(self) -> i32 = 0;
+}

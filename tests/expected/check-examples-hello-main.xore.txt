@@ -1,0 +1,5 @@
+$ xore check examples/hello/main.xore
+--- exit: 0
+--- stdout
+    Checked 1 file(s)
+--- stderr

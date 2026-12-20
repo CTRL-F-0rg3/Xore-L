@@ -1,0 +1,21 @@
+$ xore explain E0309
+--- exit: 0
+--- stdout
+E0309: missing struct fields
+
+A struct literal does not give a value to every field.
+
+Erroneous code
+    let p : Point = Point { x: 1.0 };
+
+Why this happens
+    A struct value must be complete. Give every field a value, or copy the
+    rest from another value with `..other`.
+
+How to fix
+    let p : Point = Point { x: 1.0, y: 2.0 };
+    let q : Point = Point { x: 5.0, ..p };
+
+See also
+    E0307 (no such field)
+--- stderr

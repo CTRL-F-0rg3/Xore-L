@@ -1,4 +1,4 @@
-// Nagłówek `.xrh` biblioteki (`build --lib`). Odpowiednik crates/xore/src/header.rs.
+// Nagłówek `.xrh` biblioteki (`build --lib`). Odpowiednik bootstrap/rust/crates/xore/src/header.rs.
 //
 // Nagłówek zawiera publiczne API modułu głównego biblioteki:
 // - stałe, struktury, enumy i aliasy typów — skopiowane ze źródła bez zmian,
@@ -156,7 +156,7 @@ fn signature(a : Analyzer, tree : Ast, text : str, symbol : str, function : ast:
     f"{indent}{modifiers}fn {function.name.name}({list}) -> {returns};\n"
 }
 
-// Typ zapisany tak jak `Display` w crates/xore_ast/src/print.rs.
+// Typ zapisany tak jak `Display` w bootstrap/rust/crates/xore_ast/src/print.rs.
 fn type_text(tree : Ast, text : str, id : ast::TypeId) -> str = match tree.types[id].kind {
     TypeKind::Path(type_path) => {
         let mut result : str = "";

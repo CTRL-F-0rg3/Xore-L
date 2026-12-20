@@ -1,0 +1,209 @@
+$ xore analyze selfhost/tests/sema/ownership.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:9:32
+    |
+  8>
+  9> fn steal(bag : Bag) -> [i64] = bag.items;
+    |                                ^^^^^^^^^ this moves a field out of a value that owns it
+ 10> fn steal_param(values : [i64]) -> [i64] = values;
+    |
+= help: make a copy with `.clone()`, or take it apart with `match`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:10:43
+    |
+  9> fn steal(bag : Bag) -> [i64] = bag.items;
+ 10> fn steal_param(values : [i64]) -> [i64] = values;
+    |                                           ^^^^^^ `values` is borrowed, so it cannot be moved
+ 11> fn steal_mut(mut values : [i64]) -> [i64] = values;
+    |
+= help: make a copy: `values.clone()`, or take the parameter with `own`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:11:45
+    |
+ 10> fn steal_param(values : [i64]) -> [i64] = values;
+ 11> fn steal_mut(mut values : [i64]) -> [i64] = values;
+    |                                             ^^^^^^ `values` belongs to the caller, so it cannot be moved
+ 12> fn change_borrowed(values : [i64]) -> unit { values.push(1); }
+    |
+= help: make a copy: `values.clone()`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0412]: invalid `mut` argument
+--> selfhost/tests/sema/ownership.xore:12:46
+    |
+ 11> fn steal_mut(mut values : [i64]) -> [i64] = values;
+ 12> fn change_borrowed(values : [i64]) -> unit { values.push(1); }
+    |                                              ^^^^^^ `push` changes `values`, but it is not `mut`
+ 13>
+    |
+= help: declare it as mutable: let mut values : ...
+= docs: run xore explain E0412 for a detailed explanation
+
+error[E0415]: value changed while borrowed
+--> selfhost/tests/sema/ownership.xore:12:46
+    |
+ 11> fn steal_mut(mut values : [i64]) -> [i64] = values;
+ 12> fn change_borrowed(values : [i64]) -> unit { values.push(1); }
+    |                                              ^^^^^^ `values` is borrowed, so its lists cannot be changed
+ 13>
+    |
+= help: make an own copy first: `let mut copy : ... = values.clone();`
+= docs: run xore explain E0415 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:19:11
+    |
+ 16>     if flag {
+ 17>         keep(data);
+    |              ---- `data` was moved here
+ 18>     }
+ 19>     print(data.len());
+    |           ^^^^ `data` is used here after it was moved
+ 20>
+    |
+= help: give `data` a new value first, or move a copy: `data.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:26:16
+    |
+ 22>     match flag {
+ 23>         true => { keep(other); }
+    |                        ----- `other` was moved here
+ 24>         false => {}
+ 25>     }
+ 26>     print(look(other));
+    |                ^^^^^ `other` is used here after it was moved
+ 27>
+    |
+= help: give `other` a new value first, or move a copy: `other.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:37:14
+    |
+ 36>     for i in 0..3 {
+ 37>         keep(looped);
+    |              ^^^^^^ `looped` is used here after it was moved
+ 38>     }
+    |
+= note: it was moved here in the previous turn of the loop
+= help: give `looped` a new value first, or move a copy: `looped.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:50:14
+    |
+ 49>         if turns == 1 { continue; }
+ 50>         keep(lost);
+    |              ^^^^ `lost` is used here after it was moved
+ 51>     }
+    |
+= note: it was moved here in the previous turn of the loop
+= help: give `lost` a new value first, or move a copy: `lost.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error[E0415]: value changed while borrowed
+--> selfhost/tests/sema/ownership.xore:57:9
+    |
+ 55>     let mut grow : [i64] = [1];
+ 56>     for value in grow {
+    |                  ---- while `grow` is borrowed here
+ 57>         grow.push(value);
+    |         ^^^^ `grow` is changed here
+ 58>     }
+    |
+= note: a loop or `match` that reads parts of a value needs it to stay unchanged
+= docs: run xore explain E0415 for a detailed explanation
+
+error[E0415]: value changed while borrowed
+--> selfhost/tests/sema/ownership.xore:61:9
+    |
+ 59>     let mut nested : [[i64]] = [[1], [2]];
+ 60>     for row in nested {
+    |                ------ while `nested` is borrowed here
+ 61>         nested.pop();
+    |         ^^^^^^ `nested` is changed here
+ 62>     }
+    |
+= note: a loop or `match` that reads parts of a value needs it to stay unchanged
+= docs: run xore explain E0415 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:65:34
+    |
+ 64>     match bags.pop() {
+ 65>         some(bag) => { bags.push(bag); }
+    |                                  ^^^ `bag` is borrowed, so it cannot be moved
+ 66>         none => {}
+    |
+= help: make a copy: `bag.clone()`, or take the parameter with `own`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:73:11
+    |
+ 71>     let first : [i64] = [1, 2, 3];
+ 72>     let second : [i64] = first;
+    |                          ----- `first` was moved here
+ 73>     print(first.len());
+    |           ^^^^^ `first` is used here after it was moved
+ 74>     print(second.len());
+    |
+= help: give `first` a new value first, or move a copy: `first.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:77:26
+    |
+ 76>     let bag : Bag = Bag { items: [4, 5], name: "bag" };
+ 77>     let stolen : [i64] = bag.items;
+    |                          ^^^^^^^^^ this moves a field out of a value that owns it
+ 78>     let lists : [[i64]] = [[1], [2]];
+    |
+= help: make a copy with `.clone()`, or take it apart with `match`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:79:27
+    |
+ 78>     let lists : [[i64]] = [[1], [2]];
+ 79>     let element : [i64] = lists[0];
+    |                           ^^^^^^^^ this moves an element out of a value that owns it
+ 80>     let copy : [i64] = lists[1].clone();
+    |
+= help: make a copy with `.clone()`, or take it apart with `match`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0414]: cannot move this value
+--> selfhost/tests/sema/ownership.xore:81:34
+    |
+ 80>     let copy : [i64] = lists[1].clone();
+ 81>     let repeated : [[i64]; 2] = [[1]; 2];
+    |                                  ^^^ this value owns a list, so it cannot be repeated
+ 82>
+    |
+= help: build the array element by element, e.g. with `.clone()`
+= docs: run xore explain E0414 for a detailed explanation
+
+error[E0413]: use of a moved value
+--> selfhost/tests/sema/ownership.xore:85:10
+    |
+ 83>     let moved_twice : [i64] = [1];
+ 84>     keep(moved_twice);
+    |          ----------- `moved_twice` was moved here
+ 85>     keep(moved_twice);
+    |          ^^^^^^^^^^^ `moved_twice` is used here after it was moved
+ 86>     branches(true);
+    |
+= help: give `moved_twice` a new value first, or move a copy: `moved_twice.clone()`
+= docs: run xore explain E0413 for a detailed explanation
+
+error: could not compile `ownership` due to 17 previous errors

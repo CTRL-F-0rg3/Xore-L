@@ -1,0 +1,139 @@
+$ xore analyze selfhost/tests/sema/modules/main.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:3:45
+    |
+  2>
+  3> use crate::geometry::shapes::{Circle, area, secret, missing};
+    |                                             ^^^^^^ `secret` is private to `main::geometry::shapes`
+  4> use crate::geometry::shapes;
+    |
+= help: mark it `public` in `main::geometry::shapes`
+= docs: run xore explain E0205 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/modules/main.xore:3:53
+    |
+  2>
+  3> use crate::geometry::shapes::{Circle, area, secret, missing};
+    |                                                     ^^^^^^^ cannot find `missing` in `main::geometry::shapes`
+  4> use crate::geometry::shapes;
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/modules/main.xore:5:30
+    |
+  4> use crate::geometry::shapes;
+  5> use crate::geometry::shapes::nothing;
+    |                              ^^^^^^^ cannot find `nothing` in `main::geometry::shapes`
+  6>
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/modules/geometry/shapes.xrh:1:20
+    |
+  1> public fn area(c : Circle) -> f64;
+    |                    ^^^^^^ unknown type `Circle`
+  2> public fn perimeter(c : Circle) -> f64;
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0302]: unknown type
+--> selfhost/tests/sema/modules/geometry/shapes.xrh:2:25
+    |
+  1> public fn area(c : Circle) -> f64;
+  2> public fn perimeter(c : Circle) -> f64;
+    |                         ^^^^^^ unknown type `Circle`
+  3>
+    |
+= docs: run xore explain E0302 for a detailed explanation
+
+error[E0312]: header does not match definition
+--> selfhost/tests/sema/modules/geometry/shapes.xrh:1:11
+    |
+  1> public fn area(c : Circle) -> f64;
+    |           ^^^^ `area` is declared with different types here
+  2> public fn perimeter(c : Circle) -> f64;
+    |
+= docs: run xore explain E0312 for a detailed explanation
+
+error[E0312]: header does not match definition
+--> selfhost/tests/sema/modules/geometry/shapes.xrh:2:11
+    |
+  1> public fn area(c : Circle) -> f64;
+  2> public fn perimeter(c : Circle) -> f64;
+    |           ^^^^^^^^^ `perimeter` is declared with different types here
+  3>
+    |
+= docs: run xore explain E0312 for a detailed explanation
+
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:10:19
+    |
+  9>     print(area(c));
+ 10>     print(shapes::hidden(1));
+    |                   ^^^^^^ `hidden` is private to `main::geometry::shapes`
+ 11>     print(shapes::PI_HIDDEN);
+    |
+= help: mark it `public` in `main::geometry::shapes`
+= docs: run xore explain E0205 for a detailed explanation
+
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:11:19
+    |
+ 10>     print(shapes::hidden(1));
+ 11>     print(shapes::PI_HIDDEN);
+    |                   ^^^^^^^^^ `PI_HIDDEN` is private to `main::geometry::shapes`
+ 12>     print(shapes::nope());
+    |
+= help: mark it `public` in `main::geometry::shapes`
+= docs: run xore explain E0205 for a detailed explanation
+
+error[E0203]: cannot find name
+--> selfhost/tests/sema/modules/main.xore:12:19
+    |
+ 11>     print(shapes::PI_HIDDEN);
+ 12>     print(shapes::nope());
+    |                   ^^^^ cannot find `nope` in `main::geometry::shapes`
+ 13>     let s : shapes::Square = shapes::Square { side: 1.0 };
+    |
+= docs: run xore explain E0203 for a detailed explanation
+
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:13:21
+    |
+ 12>     print(shapes::nope());
+ 13>     let s : shapes::Square = shapes::Square { side: 1.0 };
+    |                     ^^^^^^ `Square` is private to `main::geometry::shapes`
+ 14> }
+    |
+= help: mark it `public` in `main::geometry::shapes`
+= docs: run xore explain E0205 for a detailed explanation
+
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:13:38
+    |
+ 12>     print(shapes::nope());
+ 13>     let s : shapes::Square = shapes::Square { side: 1.0 };
+    |                                      ^^^^^^ `Square` is private to `main::geometry::shapes`
+ 14> }
+    |
+= help: mark it `public` in `main::geometry::shapes`
+= docs: run xore explain E0205 for a detailed explanation
+
+error[E0205]: item is private
+--> selfhost/tests/sema/modules/main.xore:13:47
+    |
+ 12>     print(shapes::nope());
+ 13>     let s : shapes::Square = shapes::Square { side: 1.0 };
+    |                                               ^^^^ field `side` of `Square` is private
+ 14> }
+    |
+= help: mark the field `public` in the struct definition
+= docs: run xore explain E0205 for a detailed explanation
+
+error: could not compile `main` due to 13 previous errors

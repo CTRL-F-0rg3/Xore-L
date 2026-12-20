@@ -1,4 +1,4 @@
-// Napisy `f"..."`: tekst z wartościami w `{...}`. Odpowiednik crates/xore_parser/src/format.rs.
+// Napisy `f"..."`: tekst z wartościami w `{...}`. Odpowiednik bootstrap/rust/crates/xore_parser/src/format.rs.
 //
 // Lekser oddaje cały tekst między cudzysłowami bez zmian. Tu dzielimy go na kawałki:
 // zwykły tekst i wyrażenia z `{...}`:
@@ -16,6 +16,7 @@ use crate::lexer::escapes;
 use crate::lexer::escapes::Escape;
 use crate::lexer::lexer;
 use crate::lexer::lexer::Lexer;
+use crate::lexer::nested;
 use crate::lexer::token::{Token, TokenKind};
 use crate::parser::expressions;
 use crate::parser::parser;
@@ -93,19 +94,31 @@ fn push_text(mut parts : [FormatPart], raw : str, start : usize, end : usize) ->
     }
 }
 
-// Indeks `}` zamykającego `{` z pozycji `open` (z uwzględnieniem zagnieżdżonych nawiasów).
-// Gdy go nie ma — `raw.len()`.
+// Indeks `}` zamykającego `{` z pozycji `open` (z uwzględnieniem zagnieżdżonych nawiasów
+// oraz napisów i znaków w środku, np. `{join(names, "}")}`). Gdy go nie ma — `raw.len()`.
 fn closing_brace(raw : str, open : usize) -> usize {
     let mut depth : usize = 0;
-    for position in open..raw.len() {
-        if raw[position] == '{' as u8 {
+    let mut position : usize = open;
+    while position < raw.len() {
+        let c : u8 = raw[position];
+        if depth > 0 and nested::is_quote(c) {
+            match nested::literal_end(raw, position) {
+                some(end) => {
+                    position = end;
+                    continue;
+                }
+                none => {}
+            }
+        }
+        if c == '{' as u8 {
             depth += 1;
-        } elif raw[position] == '}' as u8 {
+        } elif c == '}' as u8 {
             depth -= 1;
             if depth == 0 {
                 return position;
             }
         }
+        position += 1;
     }
     raw.len()
 }
