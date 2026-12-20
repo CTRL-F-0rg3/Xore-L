@@ -53,7 +53,9 @@ pub struct EnumDef {
 impl EnumDef {
     /// Czy żaden wariant nie niesie danych (wtedy enum można porównywać `==`).
     pub fn is_fieldless(&self) -> bool {
-        self.variants.iter().all(|variant| variant.fields.is_empty())
+        self.variants
+            .iter()
+            .all(|variant| variant.fields.is_empty())
     }
 }
 
@@ -189,28 +191,57 @@ pub enum ExprKind {
     /// Przeniesienie wartości zmiennej (ustawia analiza własności zamiast `Local`):
     /// zmienna przestaje być właścicielem i nie zostanie zwolniona na końcu zasięgu.
     Move(LocalId),
-    Call { function: FunctionId, arguments: Vec<Expr> },
-    Unary { op: UnaryOp, operand: Box<Expr> },
+    Call {
+        function: FunctionId,
+        arguments: Vec<Expr>,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
     /// Bez `|>`, `??` i `catch` — te są rozpisane inaczej.
-    Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
     /// Konwersja `as` do typu tego wyrażenia.
     Cast(Box<Expr>),
 
     /// Wartość struktury; pola w kolejności z definicji.
-    Struct { id: StructId, fields: Vec<Expr> },
+    Struct {
+        id: StructId,
+        fields: Vec<Expr>,
+    },
     /// Wariant enuma, np. `Shape::Circle(2.0)`.
-    Variant { id: EnumId, variant: usize, fields: Vec<Expr> },
-    Field { object: Box<Expr>, index: usize },
+    Variant {
+        id: EnumId,
+        variant: usize,
+        fields: Vec<Expr>,
+    },
+    Field {
+        object: Box<Expr>,
+        index: usize,
+    },
     Array(Vec<Expr>),
-    ArrayRepeat { value: Box<Expr>, count: u64 },
+    ArrayRepeat {
+        value: Box<Expr>,
+        count: u64,
+    },
     /// Element tablicy `[T; N]` albo listy `[T]`.
-    Index { array: Box<Expr>, index: Box<Expr> },
+    Index {
+        array: Box<Expr>,
+        index: Box<Expr>,
+    },
     /// `[a, b, c]` jako lista `[T]` (nowa pamięć na stercie).
     List(Vec<Expr>),
     /// `lista.len()`
     ListLen(Box<Expr>),
     /// `lista.push(x)` — `list` to miejsce (zmienna `mut`, pole...).
-    ListPush { list: Box<Expr>, value: Box<Expr> },
+    ListPush {
+        list: Box<Expr>,
+        value: Box<Expr>,
+    },
     /// `lista.pop()` — ostatni element (`T?`), `none` dla pustej listy.
     ListPop(Box<Expr>),
     /// Nowa wartość z listami, której nikt nie przejmuje, bo jest tylko czytana
@@ -224,23 +255,54 @@ pub enum ExprKind {
     /// `none` (typ z otoczenia)
     None,
     /// `opcja ?? zastępcza`
-    OrElse { value: Box<Expr>, fallback: Box<Expr> },
+    OrElse {
+        value: Box<Expr>,
+        fallback: Box<Expr>,
+    },
     /// `napis.len()`
     StrLen(Box<Expr>),
     /// `napis[i]` — bajt (`u8`) UTF-8 pod indeksem `i`.
-    StrByte { text: Box<Expr>, index: Box<Expr> },
+    StrByte {
+        text: Box<Expr>,
+        index: Box<Expr>,
+    },
     /// `napis[start..end]` — fragment napisu (bez kopiowania), indeksy w bajtach.
-    StrSlice { text: Box<Expr>, start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    StrSlice {
+        text: Box<Expr>,
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
 
     Block(Block),
-    If { condition: Box<Expr>, then_block: Block, else_block: Option<Block> },
+    If {
+        condition: Box<Expr>,
+        then_block: Block,
+        else_block: Option<Block>,
+    },
     /// Dopasowanie kilku wartości naraz (zwykły `match` ma jedną; funkcje wieloklauzulowe — kilka).
-    Match { scrutinees: Vec<Expr>, arms: Vec<MatchArm> },
-    While { condition: Box<Expr>, body: Block },
+    Match {
+        scrutinees: Vec<Expr>,
+        arms: Vec<MatchArm>,
+    },
+    While {
+        condition: Box<Expr>,
+        body: Block,
+    },
     /// `for i in a..b` / `a..=b`
-    ForRange { variable: LocalId, start: Box<Expr>, end: Box<Expr>, inclusive: bool, body: Block },
+    ForRange {
+        variable: LocalId,
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+        body: Block,
+    },
     /// `for x in tablica` (tablica `[T; N]` albo lista `[T]`)
-    ForArray { variable: LocalId, array: Box<Expr>, body: Block },
+    ForArray {
+        variable: LocalId,
+        array: Box<Expr>,
+        body: Block,
+    },
     Break,
     Continue,
     Return(Option<Box<Expr>>),
@@ -248,11 +310,21 @@ pub enum ExprKind {
     /// `wynik?` — przy błędzie kończy funkcję tym samym błędem.
     Try(Box<Expr>),
     /// `wynik catch zastępcza`
-    Catch { value: Box<Expr>, fallback: Box<Expr> },
+    Catch {
+        value: Box<Expr>,
+        fallback: Box<Expr>,
+    },
     /// `x = v`, `x += v` (`op` dla przypisań złożonych).
-    Assign { target: Place, op: Option<BinaryOp>, value: Box<Expr> },
+    Assign {
+        target: Place,
+        op: Option<BinaryOp>,
+        value: Box<Expr>,
+    },
     /// Sprawdzenie w czasie działania (np. `requires`); przy `false` — panika z komunikatem.
-    Assert { condition: Box<Expr>, message: String },
+    Assert {
+        condition: Box<Expr>,
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -269,9 +341,17 @@ pub enum Pattern {
     Binding(LocalId),
     /// Porównanie z wartością stałą.
     Literal(Expr),
-    Range { start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     /// `Shape::Circle(r)` — wariant enuma i wzorce jego pól.
-    Variant { id: EnumId, variant: usize, fields: Vec<Pattern> },
+    Variant {
+        id: EnumId,
+        variant: usize,
+        fields: Vec<Pattern>,
+    },
     /// `some(wzorzec)`
     Some(Box<Pattern>),
     /// `none`
@@ -305,8 +385,15 @@ pub struct Block {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Let { local: LocalId, value: Expr },
+    Let {
+        local: LocalId,
+        value: Expr,
+    },
     /// `where x : T = wynik else { ... }` — przy błędzie wykonuje `otherwise` (które musi wyjść z funkcji).
-    LetElse { local: LocalId, value: Expr, otherwise: Block },
+    LetElse {
+        local: LocalId,
+        value: Expr,
+        otherwise: Block,
+    },
     Expr(Expr),
 }

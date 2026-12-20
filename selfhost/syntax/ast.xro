@@ -104,6 +104,8 @@ public struct Use {
 public struct UseTree {
     public prefix : [Ident],
     public kind   : UseTreeKind,
+    public start  : usize,
+    public end    : usize,
 }
 
 public enum UseTreeKind {
@@ -171,6 +173,9 @@ public struct FunctionClause {
     public parameters : [Param],
     public returns    : ReturnType,
     public body       : FunctionBody,
+    // od `|` do końca ciała
+    public start      : usize,
+    public end        : usize,
 }
 
 // Parametr funkcji albo domknięcia.
@@ -181,6 +186,8 @@ public struct Param {
     public ty      : TypeId?,
     // Wartość domyślna: `greeting : str = "Hej"`.
     public default : ExprId?,
+    public start   : usize,
+    public end     : usize,
 }
 
 // Kto jest właścicielem przekazanej wartości.
@@ -249,8 +256,10 @@ public struct Enum {
 }
 
 public struct Variant {
-    public name : Ident,
-    public kind : VariantKind,
+    public name  : Ident,
+    public kind  : VariantKind,
+    public start : usize,
+    public end   : usize,
 }
 
 public enum VariantKind {
@@ -356,7 +365,14 @@ public struct Block {
     public end        : usize,
 }
 
-public enum Stmt {
+// Instrukcja i jej położenie (od pierwszego tokenu do `;`; dla `if`/`match`... bez `;`).
+public struct Stmt {
+    public kind  : StmtKind,
+    public start : usize,
+    public end   : usize,
+}
+
+public enum StmtKind {
     Let(Let),
     Const(Const),
     // `x = 1;`, `counter += 1;`

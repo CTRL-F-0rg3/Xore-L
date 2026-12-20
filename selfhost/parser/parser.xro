@@ -9,21 +9,14 @@
 // Parser to zwykła struktura przekazywana jako `mut p : Parser` do funkcji w plikach
 // `items.xro`, `expressions.xro`... (jak `Lexer` w lekserze).
 
-use crate::diagnostics;
-use crate::diagnostics::Source;
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::lexer::token;
 use crate::lexer::token::{Keyword, Token, TokenKind};
 use crate::syntax::ast::{Ast, Ident};
 
 public enum Reported {
     Reported,
-}
-
-// Błąd zapamiętany do wypisania na końcu (próby `try` mogą go jeszcze wycofać).
-public struct ParseError {
-    public code    : str,
-    public message : str,
-    public offset  : usize,
 }
 
 // Token zmieniony przy rozbijaniu `>>` na `>` `>` (do cofnięcia przy nieudanej próbie).
@@ -33,11 +26,14 @@ struct SplitToken {
 }
 
 public struct Parser {
-    public source          : Source,
+    // numer pliku i jego tekst (do miejsc w błędach i tekstu liczb w komunikatach)
+    public file            : usize,
+    public text            : str,
     public tokens          : [Token],
     public pos             : usize,
     public ast             : Ast,
-    public errors          : [ParseError],
+    // Zgłoszone błędy, wypisywane na końcu (nieudana próba `checkpoint`/`rewind` może je wycofać).
+    public errors          : [Diagnostic],
     // Czy w bieżącym wyrażeniu wolno użyć literału struktury `Nazwa { ... }`.
     // Wyłączone w warunkach `if`/`while`/`match`/`for`, bo tam `{` zaczyna blok:
     // `if x == y { ... }` to nie jest struktura `y`.
@@ -46,8 +42,8 @@ public struct Parser {
 }
 
 // Tokeny muszą kończyć się `Eof` (tak zwraca `lexer::tokenize`).
-public fn new(source : Source, own tokens : [Token]) -> Parser {
-    Parser { source, tokens, pos: 0, ast: Ast::new(), errors: [], struct_literals: true, split_tokens: [] }
+public fn new(file : usize, text : str, own tokens : [Token]) -> Parser {
+    Parser { file, text, tokens, pos: 0, ast: Ast::new(), errors: [], struct_literals: true, split_tokens: [] }
 }
 
 // ---------- podglądanie ----------
@@ -83,6 +79,21 @@ public fn previous_end(p : Parser) -> usize {
     }
     p.tokens[p.pos - 1].end
 }
+
+// Miejsce bieżącego tokenu.
+public fn current_span(p : Parser) -> Span = diagnostic::span(p.file, p.tokens[p.pos].start, p.tokens[p.pos].end);
+
+// Pusty zakres tuż za ostatnio pobranym tokenem (np. „tu brakuje `;`”).
+public fn after_previous(p : Parser) -> Span {
+    let end : usize = previous_end(p);
+    diagnostic::span(p.file, end, end)
+}
+
+// Miejsce jednoznakowego tokenu (nawiasu) zaczynającego się w `start`.
+public fn bracket_span(p : Parser, start : usize) -> Span = diagnostic::span(p.file, start, start + 1);
+
+// Zakres od `start` do końca ostatnio pobranego tokenu.
+public fn span_since(p : Parser, start : usize) -> Span = diagnostic::span(p.file, start, previous_end(p));
 
 // ---------- pobieranie ----------
 
@@ -132,8 +143,8 @@ public fn expect_semicolon(mut p : Parser) -> unit ! Reported {
     if eat(p, TokenKind::Semicolon) {
         return;
     }
-    let missing_at : usize = previous_end(p);
-    fail report(p, "E0101", "expected `;` here", missing_at)
+    let missing_at : Span = after_previous(p);
+    fail report(p, error("E0101", missing_at).label("expected `;` here").help("end the statement with `;`"))
 }
 
 // Wymaga nawiasu zamykającego `close` do nawiasu otwartego w `open`.
@@ -142,12 +153,23 @@ public fn expect_closing(mut p : Parser, close : TokenKind, open : usize) -> usi
         return bump(p).start;
     }
     let opening : str = opening_for(close);
+    let open_span : Span = bracket_span(p, open);
     if at_eof(p) {
-        fail report(p, "E0105", f"this `{opening}` is never closed", open);
+        fail report(
+            p,
+            error("E0105", open_span)
+                .label(f"this `{opening}` is never closed")
+                .help(f"add `{kind_text(close)}` where it should end"),
+        );
     }
     let found : str = describe(p);
-    let at : usize = start(p);
-    fail report(p, "E0100", f"expected `{kind_text(close)}`, found {found}", at)
+    let at : Span = current_span(p);
+    fail report(
+        p,
+        error("E0100", at)
+            .label(f"expected `{kind_text(close)}`, found {found}")
+            .secondary(open_span, f"to close this `{opening}`"),
+    )
 }
 
 // Strzałka: `->` i `=>` znaczą w xore to samo (typ zwracany, ramię `match`).
@@ -203,31 +225,27 @@ public fn expect_closing_angle(mut p : Parser, open : usize) -> unit ! Reported 
         return;
     }
     let found : str = describe(p);
-    let at : usize = start(p);
-    fail report(p, "E0100", f"expected `>`, found {found}", at)
+    let at : Span = current_span(p);
+    let open_span : Span = bracket_span(p, open);
+    fail report(p, error("E0100", at).label(f"expected `>`, found {found}").secondary(open_span, "to close this `<`"))
 }
 
 // ---------- błędy ----------
 
+// Nowy błąd w miejscu `at`.
+public fn error(code : str, at : Span) -> Diagnostic = diagnostic::error(code, at.file, at.start, at.end);
+
 // Zapisuje błąd i zwraca znacznik `Reported` (do `fail`).
-public fn report(mut p : Parser, code : str, message : str, offset : usize) -> Reported {
-    p.errors.push(ParseError { code, message, offset });
+public fn report(mut p : Parser, own error : Diagnostic) -> Reported {
+    p.errors.push(error);
     Reported::Reported
 }
 
 // Błąd "expected {expected}, found {bieżący token}".
 public fn unexpected(mut p : Parser, expected : str) -> Reported {
     let found : str = describe(p);
-    let at : usize = start(p);
-    report(p, "E0100", f"expected {expected}, found {found}", at)
-}
-
-// Wypisuje zebrane błędy. Zwraca ich liczbę.
-public fn print_errors(p : Parser) -> usize {
-    for error in p.errors {
-        diagnostics::report_error(p.source, error.code, error.message, "", error.offset);
-    }
-    p.errors.len()
+    let at : Span = current_span(p);
+    report(p, error("E0100", at).label(f"expected {expected}, found {found}"))
 }
 
 // ---------- odzyskiwanie po błędzie ----------
@@ -356,8 +374,9 @@ public fn describe(p : Parser) -> str {
     match current.kind {
         TokenKind::Ident(name) => f"identifier `{name}`",
         TokenKind::Keyword(keyword) => f"keyword `{token::keyword_text(keyword)}`",
-        TokenKind::Int(_) | TokenKind::Float(_) => f"number `{p.source.text[current.start..current.end]}`",
-        TokenKind::Str(_) | TokenKind::FormatStr(_) => "a string",
+        TokenKind::Int(_) | TokenKind::Float(_) => f"number `{p.text[current.start..current.end]}`",
+        TokenKind::Str(_) => "a string",
+        TokenKind::FormatStr(raw) => f"`f\"{raw}\"`",
         TokenKind::Char(_) => "a character",
         TokenKind::Directive(name) => f"directive `#{name}`",
         TokenKind::Eof => "end of file",

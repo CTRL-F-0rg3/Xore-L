@@ -19,6 +19,8 @@ use crate::lexer::lexer::Lexer;
 use crate::lexer::token::{Token, TokenKind};
 use crate::parser::expressions;
 use crate::parser::parser;
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::parser::parser::{Parser, Reported};
 use crate::syntax::ast::{ExprId, ExprKind, FormatPart};
 
@@ -45,7 +47,13 @@ public fn parse_format_string(mut p : Parser) -> ExprId ! Reported {
             push_text(parts, raw, text_start, position);
             let end : usize = closing_brace(raw, position);
             if end == raw.len() {
-                parser::report(p, "E0107", "this `{` is never closed", content_start + position);
+                let at : Span = parser::bracket_span(p, content_start + position);
+                parser::report(
+                    p,
+                    parser::error("E0107", at)
+                        .label("this `{` is never closed")
+                        .help("close the value with `}`, or write `\\{` for the brace itself"),
+                );
                 return finish(p, parts, token);
             }
             match parse_format_value(p, raw[position + 1..end], content_start + position + 1) {
@@ -56,7 +64,13 @@ public fn parse_format_string(mut p : Parser) -> ExprId ! Reported {
             text_start = position;
         } elif c == '}' as u8 {
             // Zgłaszamy i pomijamy sam nawias.
-            parser::report(p, "E0107", "this `}` has no matching `{`", content_start + position);
+            let at : Span = parser::bracket_span(p, content_start + position);
+            parser::report(
+                p,
+                parser::error("E0107", at)
+                    .label("this `}` has no matching `{`")
+                    .suggestion("write the brace itself with a backslash:", "\\}"),
+            );
             push_text(parts, raw, text_start, position);
             position += 1;
             text_start = position;
@@ -99,12 +113,21 @@ fn closing_brace(raw : str, open : usize) -> usize {
 // Wyrażenie z `{...}`. `offset` — gdzie w pliku zaczyna się jego tekst.
 fn parse_format_value(mut p : Parser, source : str, offset : usize) -> ExprId? {
     if is_blank(source) {
-        parser::report(p, "E0107", "expected a value inside `{}`", offset - 1);
+        let at : Span = diagnostic::span(p.file, offset - 1, offset + source.len() + 1);
+        parser::report(
+            p,
+            parser::error("E0107", at)
+                .label("expected a value inside `{}`")
+                .help("write the braces themselves as `\\{\\}`"),
+        );
         return none;
     }
 
-    let mut sub_lexer : Lexer = Lexer::new_at(p.source, source, offset);
+    let mut sub_lexer : Lexer = Lexer::new_at(p.file, source, offset);
     let value_tokens : [Token] = lexer::tokenize(sub_lexer);
+    for lexer_error in sub_lexer.errors {
+        p.errors.push(lexer_error.clone());
+    }
 
     // Tokeny wartości (z własnym `Eof`) na koniec listy; potem wracamy do stanu sprzed.
     let saved_pos : usize = p.pos;

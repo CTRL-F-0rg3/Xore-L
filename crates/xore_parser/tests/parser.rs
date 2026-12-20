@@ -2,8 +2,8 @@
 //! dzięki czemu od razu widać kolejność działań.
 
 use xore_ast::{
-    FunctionBody, FunctionForm, HeaderClause, ItemKind, Module, StmtKind, UseSource, UseTreeKind, VariantKind,
-    Visibility,
+    FunctionBody, FunctionForm, HeaderClause, ItemKind, Module, StmtKind, UseSource, UseTreeKind,
+    VariantKind, Visibility,
 };
 use xore_parser::parse_source;
 use xore_span::FileId;
@@ -11,9 +11,15 @@ use xore_span::FileId;
 /// Parsuje kod; test nie przechodzi, jeśli są błędy.
 fn parse_ok(source: &str) -> Module {
     let output = parse_source(FileId(0), source);
-    let messages: Vec<String> =
-        output.errors.iter().map(|e| format!("{} {}", e.code.code, e.labels[0].message)).collect();
-    assert!(messages.is_empty(), "nieoczekiwane błędy w {source:?}: {messages:#?}");
+    let messages: Vec<String> = output
+        .errors
+        .iter()
+        .map(|e| format!("{} {}", e.code.code, e.labels[0].message))
+        .collect();
+    assert!(
+        messages.is_empty(),
+        "nieoczekiwane błędy w {source:?}: {messages:#?}"
+    );
     output.module
 }
 
@@ -31,7 +37,11 @@ fn expr(source: &str) -> String {
 
 /// Kody błędów i opisy głównych podkreśleń.
 fn errors(source: &str) -> Vec<(&'static str, String)> {
-    parse_source(FileId(0), source).errors.into_iter().map(|e| (e.code.code, e.labels[0].message.clone())).collect()
+    parse_source(FileId(0), source)
+        .errors
+        .into_iter()
+        .map(|e| (e.code.code, e.labels[0].message.clone()))
+        .collect()
 }
 
 fn error_codes(source: &str) -> Vec<&'static str> {
@@ -57,13 +67,19 @@ fn power_is_right_associative_and_binds_tighter_than_minus() {
 
 #[test]
 fn logic_and_not() {
-    assert_eq!(expr("x > 3 and not flag or false"), "(or (and (> x 3) (not flag)) false)");
+    assert_eq!(
+        expr("x > 3 and not flag or false"),
+        "(or (and (> x 3) (not flag)) false)"
+    );
     assert_eq!(expr("not a == b"), "(not (== a b))");
 }
 
 #[test]
 fn bitwise_operators() {
-    assert_eq!(expr("(0b1010 & 0b0110) | (1 << 4) ^ ~a"), "(| (& 10 6) (^ (<< 1 4) (~ a)))");
+    assert_eq!(
+        expr("(0b1010 & 0b0110) | (1 << 4) ^ ~a"),
+        "(| (& 10 6) (^ (<< 1 4) (~ a)))"
+    );
 }
 
 #[test]
@@ -77,8 +93,14 @@ fn ranges_coalesce_catch_pipe() {
     assert_eq!(expr("0..n + 1"), "(.. 0 (+ n 1))");
     assert_eq!(expr("0..=10"), "(..= 0 10)");
     assert_eq!(expr("maybe ?? 42"), "(?? maybe 42)");
-    assert_eq!(expr("divide(1.0, 0.0) catch 0.0"), "(catch (call divide 1.0 0.0) 0.0)");
-    assert_eq!(expr("xs |> map(f) |> sum()"), "(|> (|> xs (call map f)) (call sum))");
+    assert_eq!(
+        expr("divide(1.0, 0.0) catch 0.0"),
+        "(catch (call divide 1.0 0.0) 0.0)"
+    );
+    assert_eq!(
+        expr("xs |> map(f) |> sum()"),
+        "(|> (|> xs (call map f)) (call sum))"
+    );
 }
 
 // ======================= przyrostki =======================
@@ -91,7 +113,10 @@ fn calls_fields_methods_and_try() {
     assert_eq!(expr("arr[1..4]"), "(index arr (.. 1 4))");
     assert_eq!(expr("json::parse(text)?"), "(? (call json::parse text))");
     assert_eq!(expr("maybe?.abs()"), "(?.abs maybe)");
-    assert_eq!(expr("load(\"a\", mode: Strict)"), "(call load \"a\" mode: Strict)");
+    assert_eq!(
+        expr("load(\"a\", mode: Strict)"),
+        "(call load \"a\" mode: Strict)"
+    );
 }
 
 #[test]
@@ -105,7 +130,10 @@ fn generic_method_calls_vs_comparisons() {
 
 #[test]
 fn await_wraps_call_but_not_question_mark() {
-    assert_eq!(expr("await client::get(url)?"), "(? (await (call client::get url)))");
+    assert_eq!(
+        expr("await client::get(url)?"),
+        "(? (await (call client::get url)))"
+    );
 }
 
 // ======================= literały złożone =======================
@@ -122,20 +150,29 @@ fn tuples_arrays_maps() {
 
 #[test]
 fn struct_literals() {
-    assert_eq!(expr("Point { x: 1.0, y: 2.0 }"), "(new Point (x 1.0) (y 2.0))");
+    assert_eq!(
+        expr("Point { x: 1.0, y: 2.0 }"),
+        "(new Point (x 1.0) (y 2.0))"
+    );
     assert_eq!(expr("Point { x: 5.0, ..p }"), "(new Point (x 5.0) ..p)");
     assert_eq!(expr("Point { x, y }"), "(new Point x y)");
 }
 
 #[test]
 fn no_struct_literal_in_conditions() {
-    assert_eq!(expr("if x == y { 1 } else { 2 }"), "(if ((== x y) { 1 }) (else { 2 }))");
+    assert_eq!(
+        expr("if x == y { 1 } else { 2 }"),
+        "(if ((== x y) { 1 }) (else { 2 }))"
+    );
 }
 
 #[test]
 fn closures() {
     assert_eq!(expr("|n| n + 1"), "(|n| (+ n 1))");
-    assert_eq!(expr("|n : i32| -> i32 { n * 2 }"), "(|n : i32| -> i32 { (* n 2) })");
+    assert_eq!(
+        expr("|n : i32| -> i32 { n * 2 }"),
+        "(|n : i32| -> i32 { (* n 2) })"
+    );
     assert_eq!(expr("|acc, n| acc + n"), "(|acc, n| (+ acc n))");
     assert_eq!(expr("|| 42"), "(|| 42)");
 }
@@ -148,13 +185,18 @@ fn if_elif_else() {
         expr("if x > 100 { \"duże\" } elif x > 10 { \"średnie\" } else { \"małe\" }"),
         "(if ((> x 100) { \"duże\" }) ((> x 10) { \"średnie\" }) (else { \"małe\" }))"
     );
-    assert_eq!(expr("if a { 1 } else if b { 2 }"), "(if (a { 1 }) (b { 2 }))");
+    assert_eq!(
+        expr("if a { 1 } else if b { 2 }"),
+        "(if (a { 1 }) (b { 2 }))"
+    );
 }
 
 #[test]
 fn match_with_ranges_guards_and_or_patterns() {
     assert_eq!(
-        expr("match x { 0 => \"zero\", 1..=9 => \"cyfra\", n if n < 0 => \"ujemna\", 10 | 20 => \"okrągła\", _ => \"inne\" }"),
+        expr(
+            "match x { 0 => \"zero\", 1..=9 => \"cyfra\", n if n < 0 => \"ujemna\", 10 | 20 => \"okrągła\", _ => \"inne\" }"
+        ),
         "(match x (0 => \"zero\") (1..=9 => \"cyfra\") (n if (< n 0) => \"ujemna\") (10 | 20 => \"okrągła\") (_ => \"inne\"))"
     );
     assert_eq!(
@@ -165,7 +207,10 @@ fn match_with_ranges_guards_and_or_patterns() {
 
 #[test]
 fn block_with_statements_and_tail() {
-    assert_eq!(expr("{ let a : i32 = 1; a += 2; print(a); a }"), "{ (let a : i32 1); (+= a 2); (call print a); a }");
+    assert_eq!(
+        expr("{ let a : i32 = 1; a += 2; print(a); a }"),
+        "{ (let a : i32 1); (+= a 2); (call print a); a }"
+    );
 }
 
 #[test]
@@ -181,14 +226,20 @@ fn block_like_statements_need_no_semicolon() {
 #[test]
 fn use_declarations() {
     let module = parse_ok("use crate::utils::{math, strings}; use import mathlib as ml;");
-    let ItemKind::Use(first) = &module.items[0].kind else { panic!() };
+    let ItemKind::Use(first) = &module.items[0].kind else {
+        panic!()
+    };
     assert_eq!(first.source, UseSource::Crate);
     assert_eq!(first.tree.prefix[0].name, "utils");
     assert!(matches!(&first.tree.kind, UseTreeKind::Group(group) if group.len() == 2));
 
-    let ItemKind::Use(second) = &module.items[1].kind else { panic!() };
+    let ItemKind::Use(second) = &module.items[1].kind else {
+        panic!()
+    };
     assert_eq!(second.source, UseSource::Library);
-    assert!(matches!(&second.tree.kind, UseTreeKind::Single { alias: Some(alias) } if alias.name == "ml"));
+    assert!(
+        matches!(&second.tree.kind, UseTreeKind::Single { alias: Some(alias) } if alias.name == "ml")
+    );
 }
 
 #[test]
@@ -205,19 +256,34 @@ fn functions_with_modifiers_and_bodies() {
          async fn fetch(url : str) -> str ! HttpError { await client::get(url)? }
          const fn size() -> usize = 64;",
     );
-    let ItemKind::Function(sum) = &module.items[0].kind else { panic!() };
+    let ItemKind::Function(sum) = &module.items[0].kind else {
+        panic!()
+    };
     assert_eq!(module.items[0].visibility, Visibility::Public);
     assert!(sum.modifiers.is_pure);
 
-    let ItemKind::Function(c_abs) = &module.items[1].kind else { panic!() };
-    let FunctionForm::Single(definition) = &c_abs.form else { panic!() };
+    let ItemKind::Function(c_abs) = &module.items[1].kind else {
+        panic!()
+    };
+    let FunctionForm::Single(definition) = &c_abs.form else {
+        panic!()
+    };
     assert!(c_abs.modifiers.is_extern && matches!(definition.body, FunctionBody::None));
 
-    let ItemKind::Function(fetch) = &module.items[2].kind else { panic!() };
-    let FunctionForm::Single(definition) = &fetch.form else { panic!() };
-    assert_eq!(definition.returns.error.as_ref().unwrap().to_string(), "HttpError");
+    let ItemKind::Function(fetch) = &module.items[2].kind else {
+        panic!()
+    };
+    let FunctionForm::Single(definition) = &fetch.form else {
+        panic!()
+    };
+    assert_eq!(
+        definition.returns.error.as_ref().unwrap().to_string(),
+        "HttpError"
+    );
 
-    let ItemKind::Function(size) = &module.items[3].kind else { panic!() };
+    let ItemKind::Function(size) = &module.items[3].kind else {
+        panic!()
+    };
     assert!(size.modifiers.is_const);
 }
 
@@ -233,8 +299,12 @@ fn function_header_clauses() {
             -> u16 ! str
         { port }",
     );
-    let ItemKind::Function(function) = &module.items[0].kind else { panic!() };
-    let FunctionForm::Single(definition) = &function.form else { panic!() };
+    let ItemKind::Function(function) = &module.items[0].kind else {
+        panic!()
+    };
+    let FunctionForm::Single(definition) = &function.form else {
+        panic!()
+    };
     let kinds: Vec<&str> = definition
         .header
         .iter()
@@ -242,13 +312,18 @@ fn function_header_clauses() {
             HeaderClause::Guard { .. } => "guard",
             HeaderClause::Requires(_) => "requires",
             HeaderClause::Ensures(_) => "ensures",
-            HeaderClause::WhereValue { otherwise: Some(_), .. } => "where-else",
+            HeaderClause::WhereValue {
+                otherwise: Some(_), ..
+            } => "where-else",
             HeaderClause::WhereValue { .. } => "where",
             HeaderClause::WhereBound { bounds, .. } if bounds.len() == 2 => "bound",
             HeaderClause::WhereBound { .. } => "bound?",
         })
         .collect();
-    assert_eq!(kinds, vec!["guard", "guard", "requires", "where-else", "bound"]);
+    assert_eq!(
+        kinds,
+        vec!["guard", "guard", "requires", "where-else", "bound"]
+    );
 }
 
 #[test]
@@ -260,13 +335,24 @@ fn curried_and_multi_clause_functions() {
              | (1)       -> u64 = 1;
              | (n : u64) -> u64 = fib(n - 1) + fib(n - 2);",
     );
-    let ItemKind::Function(mul) = &module.items[0].kind else { panic!() };
-    let FunctionForm::Single(definition) = &mul.form else { panic!() };
+    let ItemKind::Function(mul) = &module.items[0].kind else {
+        panic!()
+    };
+    let FunctionForm::Single(definition) = &mul.form else {
+        panic!()
+    };
     assert_eq!(definition.parameter_lists.len(), 2);
 
-    let ItemKind::Function(fib) = &module.items[1].kind else { panic!() };
-    let FunctionForm::Clauses(clauses) = &fib.form else { panic!() };
-    let patterns: Vec<String> = clauses.iter().map(|clause| clause.parameters[0].to_string()).collect();
+    let ItemKind::Function(fib) = &module.items[1].kind else {
+        panic!()
+    };
+    let FunctionForm::Clauses(clauses) = &fib.form else {
+        panic!()
+    };
+    let patterns: Vec<String> = clauses
+        .iter()
+        .map(|clause| clause.parameters[0].to_string())
+        .collect();
     assert_eq!(patterns, vec!["0", "1", "n : u64"]);
 }
 
@@ -286,7 +372,15 @@ fn types() {
             _ => panic!(),
         })
         .collect();
-    assert_eq!(types, vec!["[[i32; 3]; 3]", "Map<str, Vec<i32>>", "fn(i32) -> i32?", "(i32, str)"]);
+    assert_eq!(
+        types,
+        vec![
+            "[[i32; 3]; 3]",
+            "Map<str, Vec<i32>>",
+            "fn(i32) -> i32?",
+            "(i32, str)"
+        ]
+    );
 }
 
 #[test]
@@ -299,11 +393,18 @@ fn structs_enums_traits_impls() {
          impl Point { public fn new(x : f64, y : f64) -> Point = Point { x, y }; }
          type Id = u64;",
     );
-    let ItemKind::Enum(shape) = &module.items[1].kind else { panic!() };
+    let ItemKind::Enum(shape) = &module.items[1].kind else {
+        panic!()
+    };
     assert!(matches!(&shape.variants[1].kind, VariantKind::Tuple(fields) if fields.len() == 2));
     assert!(matches!(shape.variants[2].kind, VariantKind::Unit));
-    let ItemKind::Impl(implementation) = &module.items[3].kind else { panic!() };
-    assert_eq!(implementation.trait_path.as_ref().unwrap().to_string(), "Describe");
+    let ItemKind::Impl(implementation) = &module.items[3].kind else {
+        panic!()
+    };
+    assert_eq!(
+        implementation.trait_path.as_ref().unwrap().to_string(),
+        "Describe"
+    );
     assert_eq!(implementation.self_type.to_string(), "Point");
 }
 
@@ -327,20 +428,35 @@ fn missing_semicolon() {
 
 #[test]
 fn missing_return_type_and_parameter_type() {
-    assert_eq!(error_codes("fn log(message : str) { print(message); }"), vec!["E0102"]);
-    assert_eq!(error_codes("fn add(a, b : i32) -> i32 = a + b;"), vec!["E0103"]);
+    assert_eq!(
+        error_codes("fn log(message : str) { print(message); }"),
+        vec!["E0102"]
+    );
+    assert_eq!(
+        error_codes("fn add(a, b : i32) -> i32 = a + b;"),
+        vec!["E0103"]
+    );
 }
 
 #[test]
 fn header_clauses_out_of_order() {
     let source = "fn half(x : i32) where y : i32 = x / 2 if (x < 0) { return 0; } -> i32 { y }";
-    assert_eq!(errors(source), vec![("E0104", "`if` guards must come before `where`".to_string())]);
+    assert_eq!(
+        errors(source),
+        vec![("E0104", "`if` guards must come before `where`".to_string())]
+    );
 }
 
 #[test]
 fn unclosed_and_mismatched_delimiters() {
-    assert_eq!(errors("fn main() -> unit {\n print(1);\n"), vec![("E0105", "this `{` is never closed".to_string())]);
-    assert_eq!(errors("let x : i32 = (1 + 2;"), vec![("E0100", "expected `)`, found `;`".to_string())]);
+    assert_eq!(
+        errors("fn main() -> unit {\n print(1);\n"),
+        vec![("E0105", "this `{` is never closed".to_string())]
+    );
+    assert_eq!(
+        errors("let x : i32 = (1 + 2;"),
+        vec![("E0100", "expected `)`, found `;`".to_string())]
+    );
 }
 
 #[test]
@@ -373,14 +489,20 @@ fn reports_several_errors_and_recovers() {
             _ => None,
         })
         .collect();
-    assert!(names.contains(&"ok".to_string()) && names.contains(&"also_ok".to_string()), "{names:?}");
+    assert!(
+        names.contains(&"ok".to_string()) && names.contains(&"also_ok".to_string()),
+        "{names:?}"
+    );
 }
 
 // ======================= `->` i `=>` zamiennie, `...` =======================
 
 #[test]
 fn both_arrows_work_everywhere() {
-    assert_eq!(expr("match x { 0 -> \"zero\", _ => \"inne\" }"), "(match x (0 => \"zero\") (_ => \"inne\"))");
+    assert_eq!(
+        expr("match x { 0 -> \"zero\", _ => \"inne\" }"),
+        "(match x (0 => \"zero\") (_ => \"inne\"))"
+    );
     parse_ok("fn a() => i32 = 1; fn b() -> i32 = 2; let f : fn(i32) => i32 = g;");
     parse_ok("fn fib | (0) => u64 = 0; | (n : u64) -> u64 = n;");
 }
@@ -388,8 +510,12 @@ fn both_arrows_work_everywhere() {
 #[test]
 fn variadic_extern() {
     let module = parse_ok("extern fn printf(format : str, ...) -> i32;");
-    let ItemKind::Function(function) = &module.items[0].kind else { panic!() };
-    let FunctionForm::Single(definition) = &function.form else { panic!() };
+    let ItemKind::Function(function) = &module.items[0].kind else {
+        panic!()
+    };
+    let FunctionForm::Single(definition) = &function.form else {
+        panic!()
+    };
     assert!(definition.variadic);
     assert_eq!(definition.parameter_lists[0].len(), 1);
 }

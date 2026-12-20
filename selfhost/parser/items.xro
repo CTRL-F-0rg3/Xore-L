@@ -4,6 +4,8 @@
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::functions;
 use crate::parser::parser;
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::Span;
 use crate::parser::parser::{Parser, Reported};
 use crate::parser::statements;
 use crate::parser::statements::Parsed;
@@ -105,7 +107,15 @@ fn parse_use(mut p : Parser) -> Use ! Reported {
     } elif parser::eat_keyword(p, Keyword::Import) {
         library = true;
     } else {
-        fail parser::unexpected(p, "`crate` or `import`");
+        let found : str = parser::describe(p);
+        let at : Span = parser::current_span(p);
+        fail parser::report(
+            p,
+            parser::error("E0100", at)
+                .label(f"expected `crate` or `import`, found {found}")
+                .note("`use crate::...` refers to this project, `use import ...` to a library in `lib/`")
+                .suggestion("for example:", "use crate::models::User;"),
+        );
     }
 
     let tree : UseTree = parse_use_tree(p)?;
@@ -115,6 +125,7 @@ fn parse_use(mut p : Parser) -> Use ! Reported {
 
 // `models::User`, `utils::{math, strings}`, `config as cfg`
 fn parse_use_tree(mut p : Parser) -> UseTree ! Reported {
+    let start : usize = parser::start(p);
     let mut prefix : [Ident] = [];
     while true {
         if parser::at(p, TokenKind::LBrace) {
@@ -127,7 +138,8 @@ fn parse_use_tree(mut p : Parser) -> UseTree ! Reported {
                 }
             }
             parser::expect_closing(p, TokenKind::RBrace, open)?;
-            return UseTree { prefix, kind: UseTreeKind::Group(group) };
+            let end : usize = parser::previous_end(p);
+            return UseTree { prefix, kind: UseTreeKind::Group(group), start, end };
         }
         prefix.push(parser::expect_ident(p, "a module or item name")?);
         if not parser::eat(p, TokenKind::ColonColon) {
@@ -138,7 +150,7 @@ fn parse_use_tree(mut p : Parser) -> UseTree ! Reported {
     if parser::eat_keyword(p, Keyword::As) {
         alias = some(parser::expect_ident(p, "a new name after `as`")?);
     }
-    UseTree { prefix, kind: UseTreeKind::Single(alias) }
+    UseTree { prefix, kind: UseTreeKind::Single(alias), start, end: parser::previous_end(p) }
 }
 
 // `#included <"plik.xrh">;` albo `#included { "a.xrh", modul::b };`
@@ -147,9 +159,15 @@ fn parse_include(mut p : Parser) -> [IncludeTarget] ! Reported {
         TokenKind::Directive(name) => name,
         _ => "",
     };
-    let at : usize = parser::bump(p).start;
+    let at : Span = parser::current_span(p);
+    parser::bump(p);
     if directive != "included" {
-        fail parser::report(p, "E0106", f"unknown directive `#{directive}`", at);
+        fail parser::report(
+            p,
+            parser::error("E0106", at)
+                .label(f"unknown directive `#{directive}`")
+                .suggestion("to include a header, write:", "#included <\"file.xrh\">;"),
+        );
     }
 
     let mut targets : [IncludeTarget] = [];
@@ -245,6 +263,7 @@ fn parse_enum(mut p : Parser) -> Enum ! Reported {
 }
 
 fn parse_variant(mut p : Parser) -> Variant ! Reported {
+    let start : usize = parser::start(p);
     let name : Ident = parser::expect_ident(p, "a variant name")?;
     match parser::kind(p) {
         TokenKind::LParen => {
@@ -257,14 +276,14 @@ fn parse_variant(mut p : Parser) -> Variant ! Reported {
                 }
             }
             parser::expect_closing(p, TokenKind::RParen, open)?;
-            Variant { name, kind: VariantKind::Tuple(fields) }
+            Variant { name, kind: VariantKind::Tuple(fields), start, end: parser::previous_end(p) }
         }
         TokenKind::LBrace => {
             let open : usize = parser::bump(p).start;
             let fields : [Field] = parse_fields(p, open)?;
-            Variant { name, kind: VariantKind::Struct(fields) }
+            Variant { name, kind: VariantKind::Struct(fields), start, end: parser::previous_end(p) }
         }
-        _ => Variant { name, kind: VariantKind::Unit },
+        _ => Variant { name, kind: VariantKind::Unit, start, end: parser::previous_end(p) },
     }
 }
 
@@ -299,8 +318,8 @@ fn type_into_trait(mut p : Parser, ty : TypeId) -> Path ! Reported {
         TypeKind::Path(path) => return path.clone(),
         _ => {}
     }
-    let at : usize = p.ast.types[ty].start;
-    fail parser::report(p, "E0100", "expected a trait name before `for`", at)
+    let at : Span = diagnostic::span(p.file, p.ast.types[ty].start, p.ast.types[ty].end);
+    fail parser::report(p, parser::error("E0100", at).label("expected a trait name before `for`"))
 }
 
 // `{ elementy }` w `trait` i `impl`.

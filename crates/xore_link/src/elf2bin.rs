@@ -23,18 +23,25 @@ const SHF_ALLOC: u64 = 2;
 const SHT_NOBITS: u32 = 8;
 
 pub fn elf_to_bin(elf_path: &Path, bin_path: &Path) -> Result<BinImage, String> {
-    let data = std::fs::read(elf_path).map_err(|error| format!("cannot read `{}`: {error}", elf_path.display()))?;
+    let data = std::fs::read(elf_path)
+        .map_err(|error| format!("cannot read `{}`: {error}", elf_path.display()))?;
     let elf = Elf::parse(&data)?;
 
     let sections: Vec<Section> = elf
         .sections()?
         .into_iter()
-        .filter(|section| section.flags & SHF_ALLOC != 0 && section.kind != SHT_NOBITS && section.size > 0)
+        .filter(|section| {
+            section.flags & SHF_ALLOC != 0 && section.kind != SHT_NOBITS && section.size > 0
+        })
         .collect();
     let Some(load_address) = sections.iter().map(|section| section.address).min() else {
         return Err("the ELF file has no sections to put in the image".to_string());
     };
-    let end = sections.iter().map(|section| section.address + section.size).max().unwrap_or(load_address);
+    let end = sections
+        .iter()
+        .map(|section| section.address + section.size)
+        .max()
+        .unwrap_or(load_address);
 
     let mut image = vec![0u8; (end - load_address) as usize];
     for section in &sections {
@@ -45,8 +52,13 @@ pub fn elf_to_bin(elf_path: &Path, bin_path: &Path) -> Result<BinImage, String> 
         image[start..start + source.len()].copy_from_slice(source);
     }
 
-    std::fs::write(bin_path, &image).map_err(|error| format!("cannot write `{}`: {error}", bin_path.display()))?;
-    Ok(BinImage { load_address, entry: elf.entry, size: image.len() as u64 })
+    std::fs::write(bin_path, &image)
+        .map_err(|error| format!("cannot write `{}`: {error}", bin_path.display()))?;
+    Ok(BinImage {
+        load_address,
+        entry: elf.entry,
+        size: image.len() as u64,
+    })
 }
 
 struct Section {
@@ -81,7 +93,15 @@ impl<'a> Elf<'a> {
             _ => return Err("unknown ELF class".to_string()),
         };
         let little_endian = data[5] == 1;
-        let mut elf = Elf { data, is_64, little_endian, entry: 0, section_headers: 0, section_header_size: 0, section_header_count: 0 };
+        let mut elf = Elf {
+            data,
+            is_64,
+            little_endian,
+            entry: 0,
+            section_headers: 0,
+            section_header_size: 0,
+            section_header_count: 0,
+        };
         if is_64 {
             elf.entry = elf.read(24, 8)?;
             elf.section_headers = elf.read(40, 8)?;
@@ -124,10 +144,17 @@ impl<'a> Elf<'a> {
 
     /// Liczba bez znaku o długości `size` bajtów spod `offset`.
     fn read(&self, offset: u64, size: usize) -> Result<u64, String> {
-        let bytes = self.data.get(offset as usize..offset as usize + size).ok_or("truncated ELF file")?;
+        let bytes = self
+            .data
+            .get(offset as usize..offset as usize + size)
+            .ok_or("truncated ELF file")?;
         let mut value = 0u64;
         for (index, &byte) in bytes.iter().enumerate() {
-            let shift = if self.little_endian { index } else { size - 1 - index };
+            let shift = if self.little_endian {
+                index
+            } else {
+                size - 1 - index
+            };
             value |= u64::from(byte) << (8 * shift);
         }
         Ok(value)

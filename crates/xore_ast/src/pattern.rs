@@ -19,13 +19,21 @@ pub enum PatternKind {
     /// `0`, `-1`, `"tekst"`, `'c'`, `true`.
     Literal(Box<Expr>),
     /// `1..=9`, `0..10`.
-    Range { start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     /// `(a, b)`.
     Tuple(Vec<Pattern>),
     /// `Shape::Circle(r)`, `some(x)`.
     TupleStruct { path: Path, fields: Vec<Pattern> },
     /// `Point { x: px, y, .. }`.
-    Struct { path: Path, fields: Vec<FieldPattern>, has_rest: bool },
+    Struct {
+        path: Path,
+        fields: Vec<FieldPattern>,
+        has_rest: bool,
+    },
     /// Ścieżka bez nawiasów, np. `Shape::Empty`.
     Path(Path),
     /// `0 | 1 | 2`.

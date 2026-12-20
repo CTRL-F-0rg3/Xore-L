@@ -8,7 +8,9 @@ use xore_diagnostics::{Diagnostic, E0203, E0204, E0300, E0312, E0403, E0407, E04
 use xore_loader::ModuleKind;
 use xore_span::Span;
 
-use crate::analyzer::{AliasInfo, Analyzer, Binding, ConstInfo, ConstState, EnumInfo, FunctionInfo, StructInfo};
+use crate::analyzer::{
+    AliasInfo, Analyzer, Binding, ConstInfo, ConstState, EnumInfo, FunctionInfo, StructInfo,
+};
 use crate::check::BodyChecker;
 use crate::hir::{self, EntryReturn, FunctionId, ModuleId};
 use crate::types::{IntType, Type};
@@ -53,9 +55,22 @@ impl<'a> Analyzer<'a> {
                 }
                 ast::ItemKind::Struct(definition) => {
                     let id = self.structs.len();
-                    let symbol = format!("{}.{}", self.modules[module].path.join("."), definition.name.name);
-                    self.structs.push(hir::StructDef { name: definition.name.name.clone(), symbol, fields: Vec::new() });
-                    self.struct_info.push(StructInfo { ast: definition, module, is_public, methods: HashMap::new() });
+                    let symbol = format!(
+                        "{}.{}",
+                        self.modules[module].path.join("."),
+                        definition.name.name
+                    );
+                    self.structs.push(hir::StructDef {
+                        name: definition.name.name.clone(),
+                        symbol,
+                        fields: Vec::new(),
+                    });
+                    self.struct_info.push(StructInfo {
+                        ast: definition,
+                        module,
+                        is_public,
+                        methods: HashMap::new(),
+                    });
                     if !definition.generics.is_empty() {
                         self.unsupported(definition.name.span, "generic structs");
                     }
@@ -75,7 +90,12 @@ impl<'a> Analyzer<'a> {
                 }
                 ast::ItemKind::TypeAlias(alias) => {
                     let id = self.aliases.len();
-                    self.aliases.push(AliasInfo { ast: alias, module, is_public, resolved: None });
+                    self.aliases.push(AliasInfo {
+                        ast: alias,
+                        module,
+                        is_public,
+                        resolved: None,
+                    });
                     self.define(module, &alias.name, Binding::Alias(id));
                 }
                 ast::ItemKind::Statement(statement) => {
@@ -86,15 +106,30 @@ impl<'a> Analyzer<'a> {
                 }
                 ast::ItemKind::Enum(definition) => {
                     let id = self.enums.len();
-                    let symbol = format!("{}.{}", self.modules[module].path.join("."), definition.name.name);
-                    self.enums.push(hir::EnumDef { name: definition.name.name.clone(), symbol, variants: Vec::new() });
-                    self.enum_info.push(EnumInfo { ast: definition, module, is_public, methods: HashMap::new() });
+                    let symbol = format!(
+                        "{}.{}",
+                        self.modules[module].path.join("."),
+                        definition.name.name
+                    );
+                    self.enums.push(hir::EnumDef {
+                        name: definition.name.name.clone(),
+                        symbol,
+                        variants: Vec::new(),
+                    });
+                    self.enum_info.push(EnumInfo {
+                        ast: definition,
+                        module,
+                        is_public,
+                        methods: HashMap::new(),
+                    });
                     if !definition.generics.is_empty() {
                         self.unsupported(definition.name.span, "generic enums");
                     }
                     self.define(module, &definition.name, Binding::Enum(id));
                 }
-                ast::ItemKind::Trait(definition) => self.unsupported(definition.name.span, "traits"),
+                ast::ItemKind::Trait(definition) => {
+                    self.unsupported(definition.name.span, "traits")
+                }
                 // `use`, `#included` i `impl` — w kolejnych etapach.
                 ast::ItemKind::Use(_) | ast::ItemKind::Include(_) | ast::ItemKind::Impl(_) => {}
             }
@@ -104,12 +139,16 @@ impl<'a> Analyzer<'a> {
     /// Dodaje nazwę do modułu; zgłasza błąd, jeśli już jest.
     fn define(&mut self, module: ModuleId, name: &ast::Ident, binding: Binding) {
         if self.modules[module].items.contains_key(&name.name) {
-            let error = Diagnostic::error(&E0204, name.span)
-                .label(format!("`{}` is defined more than once in this module", name.name));
+            let error = Diagnostic::error(&E0204, name.span).label(format!(
+                "`{}` is defined more than once in this module",
+                name.name
+            ));
             self.report(error);
             return;
         }
-        self.modules[module].items.insert(name.name.clone(), binding);
+        self.modules[module]
+            .items
+            .insert(name.name.clone(), binding);
     }
 
     /// Rejestruje funkcję (bez typów — te ustala `resolve_signatures`).
@@ -186,11 +225,19 @@ impl<'a> Analyzer<'a> {
         }
 
         // `#included` — wszystkie elementy nagłówka stają się widoczne w module.
-        let includes: Vec<usize> =
-            self.loaded.includes.iter().filter(|(includer, _)| *includer == module).map(|(_, header)| *header).collect();
+        let includes: Vec<usize> = self
+            .loaded
+            .includes
+            .iter()
+            .filter(|(includer, _)| *includer == module)
+            .map(|(_, header)| *header)
+            .collect();
         for header in includes {
-            let items: Vec<(String, Binding)> =
-                self.modules[header].items.iter().map(|(name, binding)| (name.clone(), *binding)).collect();
+            let items: Vec<(String, Binding)> = self.modules[header]
+                .items
+                .iter()
+                .map(|(name, binding)| (name.clone(), *binding))
+                .collect();
             for (name, binding) in items {
                 self.modules[module].imports.insert(name, binding);
             }
@@ -208,8 +255,12 @@ impl<'a> Analyzer<'a> {
                 }
             }
             ast::UseTreeKind::Single { alias } => {
-                let Some(last) = tree.prefix.last() else { return };
-                let Some(binding) = self.resolve_import(&path, last, module) else { return };
+                let Some(last) = tree.prefix.last() else {
+                    return;
+                };
+                let Some(binding) = self.resolve_import(&path, last, module) else {
+                    return;
+                };
                 let name = alias.as_ref().unwrap_or(last).name.clone();
                 self.modules[module].imports.insert(name, binding);
             }
@@ -217,7 +268,12 @@ impl<'a> Analyzer<'a> {
     }
 
     /// Ścieżka z `use`: cały moduł albo element modułu.
-    fn resolve_import(&mut self, path: &[String], last: &ast::Ident, from: ModuleId) -> Option<Binding> {
+    fn resolve_import(
+        &mut self,
+        path: &[String],
+        last: &ast::Ident,
+        from: ModuleId,
+    ) -> Option<Binding> {
         if let Some(&module) = self.module_by_path.get(path) {
             return Some(Binding::Module(module));
         }
@@ -234,7 +290,9 @@ impl<'a> Analyzer<'a> {
     fn register_impls(&mut self, module: ModuleId) {
         let loaded = self.loaded;
         for item in &loaded.modules[module].ast.items {
-            let ast::ItemKind::Impl(implementation) = &item.kind else { continue };
+            let ast::ItemKind::Impl(implementation) = &item.kind else {
+                continue;
+            };
             if implementation.trait_path.is_some() {
                 self.unsupported(implementation.self_type.span, "trait implementations");
                 continue;
@@ -262,8 +320,10 @@ impl<'a> Analyzer<'a> {
                     _ => unreachable!("sprawdzone wyżej"),
                 };
                 if methods.insert(function.name.name.clone(), id).is_some() {
-                    let error = Diagnostic::error(&E0204, function.name.span)
-                        .label(format!("method `{}` is defined more than once", function.name.name));
+                    let error = Diagnostic::error(&E0204, function.name.span).label(format!(
+                        "method `{}` is defined more than once",
+                        function.name.name
+                    ));
                     self.report(error);
                 }
             }
@@ -277,14 +337,20 @@ impl<'a> Analyzer<'a> {
             let (definition, module) = (self.struct_info[id].ast, self.struct_info[id].module);
             let mut fields: Vec<hir::FieldDef> = Vec::new();
             for field in &definition.fields {
-                if fields.iter().any(|existing| existing.name == field.name.name) {
+                if fields
+                    .iter()
+                    .any(|existing| existing.name == field.name.name)
+                {
                     let error = Diagnostic::error(&E0204, field.name.span)
                         .label(format!("field `{}` is declared twice", field.name.name));
                     self.report(error);
                     continue;
                 }
                 let ty = self.resolve_type(&field.ty, module, Some(&Type::Struct(id)));
-                fields.push(hir::FieldDef { name: field.name.name.clone(), ty });
+                fields.push(hir::FieldDef {
+                    name: field.name.name.clone(),
+                    ty,
+                });
             }
             self.structs[id].fields = fields;
         }
@@ -295,7 +361,10 @@ impl<'a> Analyzer<'a> {
             let (definition, module) = (self.enum_info[id].ast, self.enum_info[id].module);
             let mut variants: Vec<hir::VariantDef> = Vec::new();
             for variant in &definition.variants {
-                if variants.iter().any(|existing| existing.name == variant.name.name) {
+                if variants
+                    .iter()
+                    .any(|existing| existing.name == variant.name.name)
+                {
                     let error = Diagnostic::error(&E0204, variant.name.span)
                         .label(format!("variant `{}` is declared twice", variant.name.name));
                     self.report(error);
@@ -303,15 +372,19 @@ impl<'a> Analyzer<'a> {
                 }
                 let fields = match &variant.kind {
                     ast::VariantKind::Unit => Vec::new(),
-                    ast::VariantKind::Tuple(types) => {
-                        types.iter().map(|ty| self.resolve_type(ty, module, Some(&Type::Enum(id)))).collect()
-                    }
+                    ast::VariantKind::Tuple(types) => types
+                        .iter()
+                        .map(|ty| self.resolve_type(ty, module, Some(&Type::Enum(id))))
+                        .collect(),
                     ast::VariantKind::Struct(_) => {
                         self.unsupported(variant.span, "enum variants with named fields");
                         Vec::new()
                     }
                 };
-                variants.push(hir::VariantDef { name: variant.name.name.clone(), fields });
+                variants.push(hir::VariantDef {
+                    name: variant.name.name.clone(),
+                    fields,
+                });
             }
             self.enums[id].variants = variants;
         }
@@ -326,7 +399,9 @@ impl<'a> Analyzer<'a> {
                 ast::FunctionForm::Single(definition) => {
                     self.resolve_single_signature(id, definition, module, self_type.as_ref());
                 }
-                ast::FunctionForm::Clauses(clauses) => self.resolve_clauses_signature(id, clauses, module),
+                ast::FunctionForm::Clauses(clauses) => {
+                    self.resolve_clauses_signature(id, clauses, module)
+                }
             }
         }
     }
@@ -341,7 +416,11 @@ impl<'a> Analyzer<'a> {
         if definition.parameter_lists.len() > 1 {
             self.unsupported(self.functions[id].span, "curried functions");
         }
-        let parameters = definition.parameter_lists.first().map(Vec::as_slice).unwrap_or_default();
+        let parameters = definition
+            .parameter_lists
+            .first()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
 
         let mut types = Vec::new();
         let mut modes = Vec::new();
@@ -383,7 +462,11 @@ impl<'a> Analyzer<'a> {
         }
 
         let returns = self.resolve_type(&definition.returns.ty, module, self_type);
-        let error = definition.returns.error.as_ref().map(|ty| self.resolve_type(ty, module, self_type));
+        let error = definition
+            .returns
+            .error
+            .as_ref()
+            .map(|ty| self.resolve_type(ty, module, self_type));
 
         let function = &mut self.functions[id];
         function.parameters = types;
@@ -400,21 +483,30 @@ impl<'a> Analyzer<'a> {
 
     /// Funkcja wieloklauzulowa: typ parametru na danej pozycji bierzemy z pierwszej
     /// klauzuli, która go podaje; typ wyniku — z pierwszej klauzuli.
-    fn resolve_clauses_signature(&mut self, id: FunctionId, clauses: &'a [ast::FunctionClause], module: ModuleId) {
+    fn resolve_clauses_signature(
+        &mut self,
+        id: FunctionId,
+        clauses: &'a [ast::FunctionClause],
+        module: ModuleId,
+    ) {
         let Some(first) = clauses.first() else { return };
         let count = first.parameters.len();
         let mut types = vec![None; count];
 
         for clause in clauses {
             if clause.parameters.len() != count {
-                let error = Diagnostic::error(&E0300, clause.span)
-                    .label(format!("expected {count} parameter(s), like the first clause"));
+                let error = Diagnostic::error(&E0300, clause.span).label(format!(
+                    "expected {count} parameter(s), like the first clause"
+                ));
                 self.report(error);
                 continue;
             }
             for (position, parameter) in clause.parameters.iter().enumerate() {
                 if parameter.mode != ast::ParamMode::Borrow {
-                    self.unsupported(parameter.span, "`mut`/`own` parameters in functions with clauses");
+                    self.unsupported(
+                        parameter.span,
+                        "`mut`/`own` parameters in functions with clauses",
+                    );
                 }
                 let Some(ty) = &parameter.ty else { continue };
                 let resolved = self.resolve_type(ty, module, None);
@@ -449,7 +541,11 @@ impl<'a> Analyzer<'a> {
             .collect();
 
         let returns = self.resolve_type(&first.returns.ty, module, None);
-        let error = first.returns.error.as_ref().map(|ty| self.resolve_type(ty, module, None));
+        let error = first
+            .returns
+            .error
+            .as_ref()
+            .map(|ty| self.resolve_type(ty, module, None));
 
         let function = &mut self.functions[id];
         function.modes = vec![ast::ParamMode::Borrow; parameters.len()];
@@ -471,8 +567,14 @@ impl<'a> Analyzer<'a> {
         }
 
         let mut errors = Vec::new();
-        for declaration in self.functions.iter().filter(|function| self.modules[function.module].is_header) {
-            let Some(&definition_id) = definitions.get(declaration.symbol.as_str()) else { continue };
+        for declaration in self
+            .functions
+            .iter()
+            .filter(|function| self.modules[function.module].is_header)
+        {
+            let Some(&definition_id) = definitions.get(declaration.symbol.as_str()) else {
+                continue;
+            };
             let definition = &self.functions[definition_id];
             if declaration.parameters != definition.parameters
                 || declaration.modes != definition.modes
@@ -481,7 +583,10 @@ impl<'a> Analyzer<'a> {
             {
                 errors.push(
                     Diagnostic::error(&E0312, declaration.span)
-                        .label(format!("`{}` is declared with different types here", declaration.name))
+                        .label(format!(
+                            "`{}` is declared with different types here",
+                            declaration.name
+                        ))
                         .secondary(definition.span, "than in its definition here"),
                 );
             }
@@ -530,7 +635,11 @@ impl<'a> Analyzer<'a> {
         match returns {
             Some(returns) if function.parameters.is_empty() && error_ok => {
                 let fallible = function.error.is_some();
-                self.entry = Some(hir::Entry { function: id, returns, fallible });
+                self.entry = Some(hir::Entry {
+                    function: id,
+                    returns,
+                    fallible,
+                });
             }
             _ => {
                 let span = function.span;
@@ -547,7 +656,9 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let runtime = vec!["std".to_string(), "rt".to_string()];
-        let Some(&module) = self.module_by_path.get(&runtime) else { return };
+        let Some(&module) = self.module_by_path.get(&runtime) else {
+            return;
+        };
         let function = |name: &str| match self.modules[module].items.get(name) {
             Some(Binding::Function(id)) => Some(*id),
             _ => None,

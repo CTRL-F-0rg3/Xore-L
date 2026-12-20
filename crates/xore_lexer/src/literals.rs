@@ -2,7 +2,7 @@
 
 use xore_diagnostics::{Diagnostic, E0002, E0003, E0004, E0005, E0006, E0007};
 
-use crate::lexer::{is_identifier_continue, is_identifier_start, Lexer};
+use crate::lexer::{Lexer, is_identifier_continue, is_identifier_start};
 use crate::token::TokenKind;
 
 /// Lista poprawnych sekwencji ucieczki, pokazywana w podpowiedziach.
@@ -46,7 +46,9 @@ impl Lexer<'_> {
         let text = self.cursor.slice_from(start).replace('_', "");
 
         if is_float {
-            let value = text.parse::<f64>().expect("tekst liczby został sprawdzony powyżej");
+            let value = text
+                .parse::<f64>()
+                .expect("tekst liczby został sprawdzony powyżej");
             return Some(TokenKind::Float(value));
         }
         match text.parse::<u128>() {
@@ -75,9 +77,15 @@ impl Lexer<'_> {
     fn integer_with_radix(&mut self, start: usize, radix: u32) -> Option<TokenKind> {
         // Czytamy wszystkie znaki alfanumeryczne, żeby np. `0b102` zgłosić jako jeden błąd.
         let digits_start = self.cursor.pos();
-        self.cursor.eat_while(|c| c.is_ascii_alphanumeric() || c == '_');
+        self.cursor
+            .eat_while(|c| c.is_ascii_alphanumeric() || c == '_');
         let digits = self.cursor.slice_from(digits_start).replace('_', "");
-        let prefix = self.cursor.slice_from(start).get(..2).unwrap_or("0x").to_string();
+        let prefix = self
+            .cursor
+            .slice_from(start)
+            .get(..2)
+            .unwrap_or("0x")
+            .to_string();
 
         if digits.is_empty() {
             let span = self.span_from(start);
@@ -116,7 +124,8 @@ impl Lexer<'_> {
     fn exponent_follows(&self) -> bool {
         let starts_with_e = matches!(self.cursor.peek(), Some('e' | 'E'));
         let has_digit = is_digit(self.cursor.peek_nth(1))
-            || (matches!(self.cursor.peek_nth(1), Some('+' | '-')) && is_digit(self.cursor.peek_nth(2)));
+            || (matches!(self.cursor.peek_nth(1), Some('+' | '-'))
+                && is_digit(self.cursor.peek_nth(2)));
         starts_with_e && has_digit
     }
 
@@ -132,7 +141,10 @@ impl Lexer<'_> {
             Diagnostic::error(&E0006, span)
                 .label(format!("unexpected `{suffix}` after the number"))
                 .note("xore has no number suffixes: the type comes from the annotation")
-                .suggestion("write the type explicitly:", format!("let x : {suffix} = {number};")),
+                .suggestion(
+                    "write the type explicitly:",
+                    format!("let x : {suffix} = {number};"),
+                ),
         );
         None
     }
@@ -238,7 +250,11 @@ impl Lexer<'_> {
             if !self.cursor.eat('\'') {
                 return self.unterminated_char(start);
             }
-            let content = self.cursor.slice_from(content_start).trim_end_matches('\'').to_string();
+            let content = self
+                .cursor
+                .slice_from(content_start)
+                .trim_end_matches('\'')
+                .to_string();
             let span = self.span_from(start);
             self.report(
                 Diagnostic::error(&E0004, span)
@@ -283,7 +299,10 @@ impl Lexer<'_> {
                     Diagnostic::error(&E0005, span)
                         .label(format!("unknown escape sequence `\\{other}`"))
                         .note(format!("valid escapes: {VALID_ESCAPES}"))
-                        .suggestion("for a literal backslash, double it:", format!("\\\\{other}")),
+                        .suggestion(
+                            "for a literal backslash, double it:",
+                            format!("\\\\{other}"),
+                        ),
                 );
                 return None;
             }
@@ -322,7 +341,9 @@ impl Lexer<'_> {
             return None;
         }
 
-        let character = u32::from_str_radix(&digits, 16).ok().and_then(char::from_u32);
+        let character = u32::from_str_radix(&digits, 16)
+            .ok()
+            .and_then(char::from_u32);
         if character.is_none() {
             let span = self.span_from(start);
             self.report(

@@ -13,7 +13,7 @@ use crate::lexer::escapes::Unescaper;
 use crate::syntax::ast::{
     Argument, Ast, BlockId, ExprId, ExprKind, Field, FieldInit, FieldPattern, FormatPart, Function, FunctionBody,
     FunctionForm, GenericParam, HeaderClause, IncludeTarget, Item, ItemKind, MatchArm, Module, Param, ParamMode,
-    Path, PatternId, PatternKind, ReturnType, Stmt, TypeId, TypeKind, UnaryOp, UseTree, UseTreeKind, Variant,
+    Path, PatternId, PatternKind, ReturnType, Stmt, StmtKind, TypeId, TypeKind, UnaryOp, UseTree, UseTreeKind, Variant,
     VariantKind,
 };
 use crate::syntax::ast;
@@ -532,8 +532,8 @@ fn write_block(tree : Ast, id : BlockId) -> unit {
 }
 
 fn write_statement(tree : Ast, statement : Stmt) -> unit {
-    match statement {
-        Stmt::Let(binding) => {
+    match statement.kind {
+        StmtKind::Let(binding) => {
             text("(let ");
             if binding.mutable {
                 text("mut ");
@@ -550,12 +550,12 @@ fn write_statement(tree : Ast, statement : Stmt) -> unit {
             write_expr(tree, binding.value);
             text(")");
         }
-        Stmt::Const(constant) => {
+        StmtKind::Const(constant) => {
             text("(const ");
             write_constant(tree, constant);
             text(")");
         }
-        Stmt::Assign(target, op, value) => {
+        StmtKind::Assign(target, op, value) => {
             text("(");
             text(ast::assign_symbol(op));
             text(" ");
@@ -564,7 +564,7 @@ fn write_statement(tree : Ast, statement : Stmt) -> unit {
             write_expr(tree, value);
             text(")");
         }
-        Stmt::Expr(expr) => write_expr(tree, expr),
+        StmtKind::Expr(expr) => write_expr(tree, expr),
     }
     text(";");
 }

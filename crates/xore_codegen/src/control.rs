@@ -5,12 +5,20 @@ use xore_sema::types::Type;
 
 use crate::function::{FunctionGen, Loop};
 use crate::llvm::{self, FloatPredicate, IntPredicate, Value};
-use crate::types::{ENUM_PAYLOAD, ENUM_TAG, FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, LIST_DATA, LIST_LENGTH, OPTIONAL_PRESENT, OPTIONAL_VALUE};
+use crate::types::{
+    ENUM_PAYLOAD, ENUM_TAG, FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, LIST_DATA,
+    LIST_LENGTH, OPTIONAL_PRESENT, OPTIONAL_VALUE,
+};
 
 impl FunctionGen<'_, '_> {
     /// Łączy wyniki gałęzi w jedną wartość. `incoming` to pary (wartość, blok, z którego przyszła).
     /// Gdy żadna gałąź nie dochodzi do końca, całe wyrażenie się nie kończy (`None`).
-    fn merge(&mut self, end_block: llvm::Block, incoming: &[(Value, llvm::Block)], ty: &Type) -> Option<Value> {
+    fn merge(
+        &mut self,
+        end_block: llvm::Block,
+        incoming: &[(Value, llvm::Block)],
+        ty: &Type,
+    ) -> Option<Value> {
         self.llvm().position_at_end(end_block);
         if incoming.is_empty() {
             self.llvm().unreachable();
@@ -23,7 +31,12 @@ impl FunctionGen<'_, '_> {
     }
 
     /// Generuje blok w gałęzi; jeśli się kończy normalnie — skok do `end_block`.
-    fn branch_body(&mut self, block: &Block, end_block: llvm::Block, incoming: &mut Vec<(Value, llvm::Block)>) {
+    fn branch_body(
+        &mut self,
+        block: &Block,
+        end_block: llvm::Block,
+        incoming: &mut Vec<(Value, llvm::Block)>,
+    ) {
         if let Some(value) = self.block(block) {
             incoming.push((value, self.llvm().current_block()));
             self.llvm().branch(end_block);
@@ -32,12 +45,19 @@ impl FunctionGen<'_, '_> {
 
     // ---------- if ----------
 
-    pub fn if_expr(&mut self, condition: &Expr, then_block: &Block, else_block: Option<&Block>, ty: &Type) -> Option<Value> {
+    pub fn if_expr(
+        &mut self,
+        condition: &Expr,
+        then_block: &Block,
+        else_block: Option<&Block>,
+        ty: &Type,
+    ) -> Option<Value> {
         let condition = self.expr(condition)?;
         let then_start = self.new_block("if.then");
         let else_start = self.new_block("if.else");
         let end_block = self.new_block("if.end");
-        self.llvm().conditional_branch(condition, then_start, else_start);
+        self.llvm()
+            .conditional_branch(condition, then_start, else_start);
 
         let mut incoming = Vec::new();
         self.llvm().position_at_end(then_start);
@@ -60,7 +80,12 @@ impl FunctionGen<'_, '_> {
     ///
     /// Wartości dopasowywane trzymamy w pamięci, a wzorzec to ciąg skoków: najpierw numer wariantu,
     /// dopiero potem jego pola. (Odczyt pól innego wariantu dałby w LLVM niezdefiniowaną wartość.)
-    pub fn match_expr(&mut self, scrutinees: &[Expr], arms: &[MatchArm], ty: &Type) -> Option<Value> {
+    pub fn match_expr(
+        &mut self,
+        scrutinees: &[Expr],
+        arms: &[MatchArm],
+        ty: &Type,
+    ) -> Option<Value> {
         let mut places = Vec::with_capacity(scrutinees.len());
         for scrutinee in scrutinees {
             places.push((self.expr_pointer(scrutinee)?, &scrutinee.ty));
@@ -80,7 +105,8 @@ impl FunctionGen<'_, '_> {
                 Some(guard) => match self.expr(guard) {
                     Some(condition) => {
                         let body_block = self.new_block("match.body");
-                        self.llvm().conditional_branch(condition, body_block, next_block);
+                        self.llvm()
+                            .conditional_branch(condition, body_block, next_block);
                         self.llvm().position_at_end(body_block);
                         true
                     }
@@ -102,7 +128,13 @@ impl FunctionGen<'_, '_> {
 
     /// Sprawdza wzorzec dla wartości spod `pointer`: gdy pasuje, wykonanie idzie dalej
     /// w bieżącym bloku, gdy nie — skacze do `on_mismatch`.
-    fn pattern_branch(&mut self, pattern: &Pattern, pointer: Value, ty: &Type, on_mismatch: llvm::Block) {
+    fn pattern_branch(
+        &mut self,
+        pattern: &Pattern,
+        pointer: Value,
+        ty: &Type,
+        on_mismatch: llvm::Block,
+    ) {
         match pattern {
             Pattern::Wildcard | Pattern::Binding(_) => {}
             Pattern::Literal(expected) => {
@@ -111,16 +143,33 @@ impl FunctionGen<'_, '_> {
                 let matches = self.equals(value, expected, ty);
                 self.continue_if(matches, on_mismatch);
             }
-            Pattern::Range { start, end, inclusive } => {
+            Pattern::Range {
+                start,
+                end,
+                inclusive,
+            } => {
                 let value = self.llvm().load(self.ty(ty), pointer);
                 let start = self.constant(start);
                 let end = self.constant(end);
                 let above = self.compare(value, start, ty, Ordering::GreaterEqual);
-                let below = self.compare(value, end, ty, if *inclusive { Ordering::LessEqual } else { Ordering::Less });
+                let below = self.compare(
+                    value,
+                    end,
+                    ty,
+                    if *inclusive {
+                        Ordering::LessEqual
+                    } else {
+                        Ordering::Less
+                    },
+                );
                 let matches = self.llvm().and(above, below);
                 self.continue_if(matches, on_mismatch);
             }
-            Pattern::Variant { id, variant, fields } => {
+            Pattern::Variant {
+                id,
+                variant,
+                fields,
+            } => {
                 let layout = self.module.types.enum_layout(*id);
                 let (enum_type, variant_type) = (layout.ty, layout.variants[*variant]);
                 let llvm = self.llvm();
@@ -130,22 +179,37 @@ impl FunctionGen<'_, '_> {
                 let matches = llvm.int_compare(IntPredicate::LLVMIntEQ, tag, expected);
                 self.continue_if(matches, on_mismatch);
 
-                let Type::Enum(_) = ty else { unreachable!("wzorzec wariantu dla enuma") };
+                let Type::Enum(_) = ty else {
+                    unreachable!("wzorzec wariantu dla enuma")
+                };
                 let field_types = &self.module.program.enums[*id].variants[*variant].fields;
-                let payload = self.llvm().struct_field_pointer(enum_type, pointer, ENUM_PAYLOAD);
+                let payload = self
+                    .llvm()
+                    .struct_field_pointer(enum_type, pointer, ENUM_PAYLOAD);
                 for (index, (field, field_ty)) in fields.iter().zip(field_types).enumerate() {
-                    let field_pointer = self.llvm().struct_field_pointer(variant_type, payload, index as u32);
+                    let field_pointer =
+                        self.llvm()
+                            .struct_field_pointer(variant_type, payload, index as u32);
                     self.pattern_branch(field, field_pointer, field_ty, on_mismatch);
                 }
             }
             Pattern::Some(_) | Pattern::None => {
                 let optional_type = self.ty(ty);
                 let llvm = self.llvm();
-                let present = llvm.load(llvm.bool_type(), llvm.struct_field_pointer(optional_type, pointer, OPTIONAL_PRESENT));
-                let matches = if matches!(pattern, Pattern::None) { self.llvm().not(present) } else { present };
+                let present = llvm.load(
+                    llvm.bool_type(),
+                    llvm.struct_field_pointer(optional_type, pointer, OPTIONAL_PRESENT),
+                );
+                let matches = if matches!(pattern, Pattern::None) {
+                    self.llvm().not(present)
+                } else {
+                    present
+                };
                 self.continue_if(matches, on_mismatch);
                 if let (Pattern::Some(inner), Type::Optional(inner_ty)) = (pattern, ty) {
-                    let value_pointer = self.llvm().struct_field_pointer(optional_type, pointer, OPTIONAL_VALUE);
+                    let value_pointer =
+                        self.llvm()
+                            .struct_field_pointer(optional_type, pointer, OPTIONAL_VALUE);
                     self.pattern_branch(inner, value_pointer, inner_ty, on_mismatch);
                 }
             }
@@ -177,19 +241,31 @@ impl FunctionGen<'_, '_> {
                 let value = self.llvm().load(self.ty(ty), pointer);
                 self.store_local(*local, value);
             }
-            Pattern::Variant { id, variant, fields } => {
+            Pattern::Variant {
+                id,
+                variant,
+                fields,
+            } => {
                 let layout = self.module.types.enum_layout(*id);
                 let (enum_type, variant_type) = (layout.ty, layout.variants[*variant]);
                 let field_types = &self.module.program.enums[*id].variants[*variant].fields;
-                let payload = self.llvm().struct_field_pointer(enum_type, pointer, ENUM_PAYLOAD);
+                let payload = self
+                    .llvm()
+                    .struct_field_pointer(enum_type, pointer, ENUM_PAYLOAD);
                 for (index, (field, field_ty)) in fields.iter().zip(field_types).enumerate() {
-                    let field_pointer = self.llvm().struct_field_pointer(variant_type, payload, index as u32);
+                    let field_pointer =
+                        self.llvm()
+                            .struct_field_pointer(variant_type, payload, index as u32);
                     self.bind_pattern(field, field_pointer, field_ty);
                 }
             }
             Pattern::Some(inner) => {
-                let Type::Optional(inner_ty) = ty else { unreachable!("`some` dla wartości opcjonalnej") };
-                let value_pointer = self.llvm().struct_field_pointer(self.ty(ty), pointer, OPTIONAL_VALUE);
+                let Type::Optional(inner_ty) = ty else {
+                    unreachable!("`some` dla wartości opcjonalnej")
+                };
+                let value_pointer =
+                    self.llvm()
+                        .struct_field_pointer(self.ty(ty), pointer, OPTIONAL_VALUE);
                 self.bind_pattern(inner, value_pointer, inner_ty);
             }
             Pattern::Or(alternatives) => {
@@ -209,8 +285,12 @@ impl FunctionGen<'_, '_> {
     fn equals(&mut self, left: Value, right: Value, ty: &Type) -> Value {
         match ty {
             Type::Str => self.str_equals(left, right),
-            Type::Float(_) => self.llvm().float_compare(FloatPredicate::LLVMRealOEQ, left, right),
-            _ => self.llvm().int_compare(IntPredicate::LLVMIntEQ, left, right),
+            Type::Float(_) => self
+                .llvm()
+                .float_compare(FloatPredicate::LLVMRealOEQ, left, right),
+            _ => self
+                .llvm()
+                .int_compare(IntPredicate::LLVMIntEQ, left, right),
         }
     }
 
@@ -256,7 +336,8 @@ impl FunctionGen<'_, '_> {
         let condition = self.expr(condition);
         self.end_temporaries(depth, condition.is_some());
         if let Some(condition) = condition {
-            self.llvm().conditional_branch(condition, body_block, end_block);
+            self.llvm()
+                .conditional_branch(condition, body_block, end_block);
         }
 
         self.llvm().position_at_end(body_block);
@@ -268,7 +349,12 @@ impl FunctionGen<'_, '_> {
 
     fn loop_body(&mut self, body: &Block, continue_to: llvm::Block, break_to: llvm::Block) {
         let (scope_depth, temporaries_depth) = (self.scope_depth(), self.temporaries_depth());
-        self.loops.push(Loop { continue_to, break_to, scope_depth, temporaries_depth });
+        self.loops.push(Loop {
+            continue_to,
+            break_to,
+            scope_depth,
+            temporaries_depth,
+        });
         let finished = self.block(body);
         self.loops.pop();
         if finished.is_some() {
@@ -280,7 +366,14 @@ impl FunctionGen<'_, '_> {
     ///
     /// Dla `..=` sprawdzamy koniec przed zwiększeniem licznika, żeby `0..=255` na `u8`
     /// nie przekręciło licznika i nie zapętliło się.
-    pub fn for_range(&mut self, variable: LocalId, start: &Expr, end: &Expr, inclusive: bool, body: &Block) -> Option<Value> {
+    pub fn for_range(
+        &mut self,
+        variable: LocalId,
+        start: &Expr,
+        end: &Expr,
+        inclusive: bool,
+        body: &Block,
+    ) -> Option<Value> {
         let start_value = self.expr(start)?;
         let end_value = self.expr(end)?;
         let ty = &start.ty;
@@ -297,7 +390,11 @@ impl FunctionGen<'_, '_> {
 
         self.llvm().position_at_end(check_block);
         let current = self.llvm().load(llvm_type, counter);
-        let ordering = if inclusive { Ordering::LessEqual } else { Ordering::Less };
+        let ordering = if inclusive {
+            Ordering::LessEqual
+        } else {
+            Ordering::Less
+        };
         let more = self.compare(current, end_value, ty, ordering);
         self.llvm().conditional_branch(more, body_block, end_block);
 
@@ -307,14 +404,19 @@ impl FunctionGen<'_, '_> {
         self.llvm().position_at_end(next_block);
         let current = self.llvm().load(llvm_type, counter);
         if inclusive {
-            let at_end = self.llvm().int_compare(IntPredicate::LLVMIntEQ, current, end_value);
-            self.llvm().conditional_branch(at_end, end_block, increment_block);
+            let at_end = self
+                .llvm()
+                .int_compare(IntPredicate::LLVMIntEQ, current, end_value);
+            self.llvm()
+                .conditional_branch(at_end, end_block, increment_block);
         } else {
             self.llvm().branch(increment_block);
         }
 
         self.llvm().position_at_end(increment_block);
-        let next = self.llvm().add(current, self.llvm().const_int(llvm_type, 1));
+        let next = self
+            .llvm()
+            .add(current, self.llvm().const_int(llvm_type, 1));
         self.llvm().store(next, counter);
         self.llvm().branch(check_block);
 
@@ -328,14 +430,18 @@ impl FunctionGen<'_, '_> {
         if let Type::List(element_ty) = &array.ty {
             return self.for_list(variable, array, element_ty, body);
         }
-        let Type::Array(element_ty, length) = &array.ty else { unreachable!("for po tablicy") };
+        let Type::Array(element_ty, length) = &array.ty else {
+            unreachable!("for po tablicy")
+        };
         let array_type = self.ty(&array.ty);
         let element_type = self.ty(element_ty);
         let copy = self.temporary(array_type, "for.array");
         self.store_expr(array, copy)?;
 
         self.count_loop(*length, "for", |generator, index| {
-            let pointer = generator.llvm().array_element_pointer(array_type, copy, index);
+            let pointer = generator
+                .llvm()
+                .array_element_pointer(array_type, copy, index);
             let element = generator.llvm().load(element_type, pointer);
             generator.store_local(variable, element);
             generator.block(body).map(|_| ())
@@ -343,7 +449,13 @@ impl FunctionGen<'_, '_> {
         Some(self.llvm().unit_value())
     }
 
-    fn for_list(&mut self, variable: LocalId, list: &Expr, element_ty: &Type, body: &Block) -> Option<Value> {
+    fn for_list(
+        &mut self,
+        variable: LocalId,
+        list: &Expr,
+        element_ty: &Type,
+        body: &Block,
+    ) -> Option<Value> {
         let list_pointer = self.expr_pointer(list)?;
         let list_type = self.module.types.list_type(self.llvm());
         let element_type = self.ty(element_ty);
@@ -360,14 +472,23 @@ impl FunctionGen<'_, '_> {
         self.llvm().position_at_end(check_block);
         let llvm = self.llvm();
         let index = llvm.load(i64_type, counter);
-        let length = llvm.load(i64_type, llvm.struct_field_pointer(list_type, list_pointer, LIST_LENGTH));
+        let length = llvm.load(
+            i64_type,
+            llvm.struct_field_pointer(list_type, list_pointer, LIST_LENGTH),
+        );
         let more = llvm.int_compare(IntPredicate::LLVMIntULT, index, length);
         llvm.conditional_branch(more, body_block, end_block);
 
         self.llvm().position_at_end(body_block);
         let llvm = self.llvm();
-        let data = llvm.load(llvm.pointer_type(), llvm.struct_field_pointer(list_type, list_pointer, LIST_DATA));
-        let element = llvm.load(element_type, llvm.array_element_pointer_raw(element_type, data, index));
+        let data = llvm.load(
+            llvm.pointer_type(),
+            llvm.struct_field_pointer(list_type, list_pointer, LIST_DATA),
+        );
+        let element = llvm.load(
+            element_type,
+            llvm.array_element_pointer_raw(element_type, data, index),
+        );
         self.store_local(variable, element);
         self.loop_body(body, next_block, end_block);
 
@@ -389,7 +510,8 @@ impl FunctionGen<'_, '_> {
         let is_error = self.llvm().extract_value(result, FALLIBLE_IS_ERROR);
         let error_block = self.new_block("try.error");
         let ok_block = self.new_block("try.ok");
-        self.llvm().conditional_branch(is_error, error_block, ok_block);
+        self.llvm()
+            .conditional_branch(is_error, error_block, ok_block);
 
         self.llvm().position_at_end(error_block);
         let error = self.llvm().extract_value(result, FALLIBLE_ERROR);
@@ -407,7 +529,8 @@ impl FunctionGen<'_, '_> {
         let fallback_block = self.new_block("catch.fallback");
         let end_block = self.new_block("catch.end");
         let value = self.llvm().extract_value(result, FALLIBLE_VALUE);
-        self.llvm().conditional_branch(is_error, fallback_block, end_block);
+        self.llvm()
+            .conditional_branch(is_error, fallback_block, end_block);
 
         let mut incoming = vec![(value, ok_block)];
         self.llvm().position_at_end(fallback_block);
@@ -428,7 +551,8 @@ impl FunctionGen<'_, '_> {
         let fallback_block = self.new_block("or_else.fallback");
         let end_block = self.new_block("or_else.end");
         let inner = self.llvm().extract_value(optional, OPTIONAL_VALUE);
-        self.llvm().conditional_branch(present, end_block, fallback_block);
+        self.llvm()
+            .conditional_branch(present, end_block, fallback_block);
 
         let mut incoming = vec![(inner, some_block)];
         self.llvm().position_at_end(fallback_block);

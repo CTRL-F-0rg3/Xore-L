@@ -53,6 +53,8 @@ pub struct BuildOptions {
     pub optimization: OptLevel,
     /// `--lib`: biblioteka (`.xrb`) zamiast programu.
     pub library: bool,
+    /// `--linker-script`: skrypt linkera dla `.elf`/`.bin` (np. jądro w górnej połowie pamięci).
+    pub linker_script: Option<PathBuf>,
     /// `--verbose`: pokazuje polecenia linkera.
     pub verbose: bool,
     /// Argumenty dla programu po `--` (tylko `xore run`).
@@ -77,6 +79,7 @@ options:
   --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu
   --name <name>       program name (default: name of the main file)
   --lib               build a library: build/<name>/lib.xrb + lib.xrh
+  --linker-script <f> linker script for elf/bin (ld.lld -T), e.g. for a kernel
   -O0 -O1 -O2 -O3     optimization level (default: -O2)
   -v, --verbose       show linker commands
 ";
@@ -93,16 +96,26 @@ pub fn parse(args: &[String]) -> Result<BuildOptions, String> {
         library: false,
         verbose: false,
         program_arguments: Vec::new(),
+        linker_script: None,
     };
     let mut input = None;
     let mut args = args.iter();
 
     while let Some(arg) = args.next() {
-        let mut value = |flag: &str| args.next().cloned().ok_or_else(|| format!("`{flag}` needs a value"));
+        let mut value = |flag: &str| {
+            args.next()
+                .cloned()
+                .ok_or_else(|| format!("`{flag}` needs a value"))
+        };
         match arg.as_str() {
             "--emit" => {
-                for name in value("--emit")?.split(',').map(str::trim).filter(|name| !name.is_empty()) {
-                    let kind = Emit::parse(name).ok_or_else(|| format!("unknown --emit kind `{name}`"))?;
+                for name in value("--emit")?
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                {
+                    let kind =
+                        Emit::parse(name).ok_or_else(|| format!("unknown --emit kind `{name}`"))?;
                     if !options.emit.contains(&kind) {
                         options.emit.push(kind);
                     }
@@ -113,6 +126,7 @@ pub fn parse(args: &[String]) -> Result<BuildOptions, String> {
             "--target" => options.target = Some(value(arg)?),
             "--name" => options.name = Some(value(arg)?),
             "--lib" => options.library = true,
+            "--linker-script" => options.linker_script = Some(PathBuf::from(value(arg)?)),
             "-v" | "--verbose" => options.verbose = true,
             "-O0" => options.optimization = OptLevel::None,
             "-O1" => options.optimization = OptLevel::Less,
@@ -124,7 +138,9 @@ pub fn parse(args: &[String]) -> Result<BuildOptions, String> {
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             path => {
                 if input.is_some() {
-                    return Err(format!("only one main file can be built, got another: `{path}`"));
+                    return Err(format!(
+                        "only one main file can be built, got another: `{path}`"
+                    ));
                 }
                 input = Some(PathBuf::from(path));
             }
@@ -133,7 +149,11 @@ pub fn parse(args: &[String]) -> Result<BuildOptions, String> {
 
     options.input = input.ok_or("no input file")?;
     if options.emit.is_empty() {
-        options.emit.push(if options.library { Emit::Xrb } else { Emit::Exe });
+        options.emit.push(if options.library {
+            Emit::Xrb
+        } else {
+            Emit::Exe
+        });
     }
     if options.library && options.emit.iter().any(|emit| emit.is_final()) {
         return Err("`--lib` builds a library; it cannot produce exe/elf/bin".to_string());

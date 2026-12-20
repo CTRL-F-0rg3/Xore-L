@@ -26,7 +26,8 @@
 //! Operatory dwuargumentowe są łączne lewostronnie: `a - b - c` to `(a - b) - c`.
 
 use xore_ast::{
-    Argument, BinaryOp, Block, Expr, ExprKind, FieldInit, IfBranch, MapEntry, MatchArm, Param, ParamMode, Path, Type, UnaryOp,
+    Argument, BinaryOp, Block, Expr, ExprKind, FieldInit, IfBranch, MapEntry, MatchArm, Param,
+    ParamMode, Path, Type, UnaryOp,
 };
 use xore_lexer::{Keyword, TokenKind};
 use xore_span::Span;
@@ -106,7 +107,11 @@ impl Parser {
     }
 
     /// Dokleja kolejne operatory do już sparsowanej lewej strony.
-    pub(crate) fn parse_binary_rest(&mut self, mut left: Expr, min_precedence: u8) -> ParseResult<Expr> {
+    pub(crate) fn parse_binary_rest(
+        &mut self,
+        mut left: Expr,
+        min_precedence: u8,
+    ) -> ParseResult<Expr> {
         while let Some((operator, precedence)) = infix_operator(self.kind()) {
             if precedence < min_precedence {
                 break;
@@ -116,10 +121,16 @@ impl Parser {
             let right = self.parse_binary(precedence + 1)?;
             let span = left.span.to(right.span);
             let kind = match operator {
-                Infix::Binary(op) => ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) },
-                Infix::Range { inclusive } => {
-                    ExprKind::Range { start: Box::new(left), end: Box::new(right), inclusive }
-                }
+                Infix::Binary(op) => ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                Infix::Range { inclusive } => ExprKind::Range {
+                    start: Box::new(left),
+                    end: Box::new(right),
+                    inclusive,
+                },
             };
             left = Expr { kind, span };
         }
@@ -143,7 +154,13 @@ impl Parser {
         while self.eat_keyword(Keyword::As) {
             let ty: Type = self.parse_type()?;
             let span = value.span.to(ty.span);
-            value = Expr { kind: ExprKind::Cast { value: Box::new(value), ty }, span };
+            value = Expr {
+                kind: ExprKind::Cast {
+                    value: Box::new(value),
+                    ty,
+                },
+                span,
+            };
         }
         Ok(value)
     }
@@ -169,7 +186,14 @@ impl Parser {
         }
         let exponent = self.parse_unary()?;
         let span = base.span.to(exponent.span);
-        Ok(Expr { kind: ExprKind::Binary { op: BinaryOp::Power, left: Box::new(base), right: Box::new(exponent) }, span })
+        Ok(Expr {
+            kind: ExprKind::Binary {
+                op: BinaryOp::Power,
+                left: Box::new(base),
+                right: Box::new(exponent),
+            },
+            span,
+        })
     }
 
     // ---------- przyrostki: wywołania, pola, indeksy, `?` ----------
@@ -182,7 +206,10 @@ impl Parser {
             // `await get(url)?` znaczy `(await get(url))?`.
             let awaited = self.parse_postfix_operators(primary, false)?;
             let span = start.to(awaited.span);
-            let expr = Expr { kind: ExprKind::Await(Box::new(awaited)), span };
+            let expr = Expr {
+                kind: ExprKind::Await(Box::new(awaited)),
+                span,
+            };
             return self.parse_postfix_operators(expr, true);
         }
         let primary = self.parse_primary()?;
@@ -190,19 +217,29 @@ impl Parser {
     }
 
     /// Dokleja `(...)`, `[...]`, `.pole`, `.metoda()`, `?.`, `?` do wyrażenia.
-    pub(crate) fn parse_postfix_operators(&mut self, mut expr: Expr, allow_try: bool) -> ParseResult<Expr> {
+    pub(crate) fn parse_postfix_operators(
+        &mut self,
+        mut expr: Expr,
+        allow_try: bool,
+    ) -> ParseResult<Expr> {
         loop {
             let start = expr.span;
             let kind = match self.kind() {
                 TokenKind::LParen => {
                     let arguments = self.parse_call_arguments()?;
-                    ExprKind::Call { callee: Box::new(expr), arguments }
+                    ExprKind::Call {
+                        callee: Box::new(expr),
+                        arguments,
+                    }
                 }
                 TokenKind::LBracket => {
                     let open = self.bump().span;
                     let index = self.with_struct_literals(true, Self::parse_expr)?;
                     self.expect_closing(&TokenKind::RBracket, open)?;
-                    ExprKind::Index { object: Box::new(expr), index: Box::new(index) }
+                    ExprKind::Index {
+                        object: Box::new(expr),
+                        index: Box::new(index),
+                    }
                 }
                 TokenKind::Dot => {
                     self.bump();
@@ -218,7 +255,10 @@ impl Parser {
                 }
                 _ => return Ok(expr),
             };
-            expr = Expr { kind, span: self.span_since(start) };
+            expr = Expr {
+                kind,
+                span: self.span_since(start),
+            };
         }
     }
 
@@ -226,7 +266,10 @@ impl Parser {
     fn parse_member(&mut self, object: Expr, optional: bool) -> ParseResult<ExprKind> {
         if let TokenKind::Int(index) = *self.kind() {
             self.bump();
-            return Ok(ExprKind::TupleField { object: Box::new(object), index: index as u32 });
+            return Ok(ExprKind::TupleField {
+                object: Box::new(object),
+                index: index as u32,
+            });
         }
 
         let name = self.expect_ident("a field or method name")?;
@@ -234,9 +277,19 @@ impl Parser {
 
         if self.at(&TokenKind::LParen) {
             let arguments = self.parse_call_arguments()?;
-            return Ok(ExprKind::MethodCall { receiver: Box::new(object), method: name, generics, arguments, optional });
+            return Ok(ExprKind::MethodCall {
+                receiver: Box::new(object),
+                method: name,
+                generics,
+                arguments,
+                optional,
+            });
         }
-        Ok(ExprKind::Field { object: Box::new(object), field: name, optional })
+        Ok(ExprKind::Field {
+            object: Box::new(object),
+            field: name,
+            optional,
+        })
     }
 
     /// `<T>` przed wywołaniem, np. `"1".parse<i32>()`. Bez `::` nie da się z góry odróżnić
@@ -259,7 +312,8 @@ impl Parser {
     /// `(a, b, nazwa: c)`
     fn parse_call_arguments(&mut self) -> ParseResult<Vec<Argument>> {
         self.parse_delimited(TokenKind::LParen, TokenKind::RParen, |parser| {
-            let is_named = matches!(parser.kind(), TokenKind::Ident(_)) && parser.nth_kind(1) == &TokenKind::Colon;
+            let is_named = matches!(parser.kind(), TokenKind::Ident(_))
+                && parser.nth_kind(1) == &TokenKind::Colon;
             let name = if is_named {
                 let name = parser.expect_ident("an argument name")?;
                 parser.bump(); // `:`
@@ -299,7 +353,11 @@ impl Parser {
 
             TokenKind::Keyword(Keyword::Return) => {
                 self.bump();
-                let value = if self.can_start_expression() { Some(Box::new(self.parse_expr()?)) } else { None };
+                let value = if self.can_start_expression() {
+                    Some(Box::new(self.parse_expr()?))
+                } else {
+                    None
+                };
                 ExprKind::Return(value)
             }
             TokenKind::Keyword(Keyword::Fail) => {
@@ -317,7 +375,10 @@ impl Parser {
             _ => return Err(self.unexpected("an expression")),
         };
 
-        Ok(Expr { kind, span: self.span_since(start) })
+        Ok(Expr {
+            kind,
+            span: self.span_since(start),
+        })
     }
 
     /// Literał: liczba, napis, znak, `true`, `false`.
@@ -361,12 +422,18 @@ impl Parser {
                 break;
             }
         }
-        let path = Path { segments, span: self.span_since(start) };
+        let path = Path {
+            segments,
+            span: self.span_since(start),
+        };
 
         if self.struct_literals_allowed && self.looks_like_struct_literal() {
             return self.parse_struct_literal(path);
         }
-        Ok(Expr { span: path.span, kind: ExprKind::Path(path) })
+        Ok(Expr {
+            span: path.span,
+            kind: ExprKind::Path(path),
+        })
     }
 
     /// Po nazwie stoi `{`: czy to literał struktury? Sprawdzamy, czy w środku jest
@@ -378,7 +445,10 @@ impl Parser {
         matches!(
             (self.nth_kind(1), self.nth_kind(2)),
             (TokenKind::RBrace | TokenKind::DotDot, _)
-                | (TokenKind::Ident(_), TokenKind::Colon | TokenKind::Comma | TokenKind::RBrace)
+                | (
+                    TokenKind::Ident(_),
+                    TokenKind::Colon | TokenKind::Comma | TokenKind::RBrace
+                )
         )
     }
 
@@ -395,7 +465,11 @@ impl Parser {
                     break;
                 }
                 let name = parser.expect_ident("a field name")?;
-                let value = if parser.eat(&TokenKind::Colon) { Some(parser.parse_expr()?) } else { None };
+                let value = if parser.eat(&TokenKind::Colon) {
+                    Some(parser.parse_expr()?)
+                } else {
+                    None
+                };
                 fields.push(FieldInit { name, value });
                 if !parser.eat(&TokenKind::Comma) {
                     break;
@@ -404,14 +478,20 @@ impl Parser {
             parser.expect_closing(&TokenKind::RBrace, open)?;
             Ok((fields, base))
         })?;
-        Ok(Expr { kind: ExprKind::StructLiteral { path, fields, base }, span: self.span_since(start) })
+        Ok(Expr {
+            kind: ExprKind::StructLiteral { path, fields, base },
+            span: self.span_since(start),
+        })
     }
 
     /// `()`, `(x)`, `(a, b)`.
     fn parse_parenthesized(&mut self) -> ParseResult<Expr> {
         let open = self.expect(&TokenKind::LParen)?;
         if self.eat(&TokenKind::RParen) {
-            return Ok(Expr { kind: ExprKind::Unit, span: self.span_since(open) });
+            return Ok(Expr {
+                kind: ExprKind::Unit,
+                span: self.span_since(open),
+            });
         }
 
         self.with_struct_literals(true, |parser| {
@@ -428,7 +508,10 @@ impl Parser {
                 elements.push(parser.parse_expr()?);
             }
             parser.expect_closing(&TokenKind::RParen, open)?;
-            Ok(Expr { kind: ExprKind::Tuple(elements), span: parser.span_since(open) })
+            Ok(Expr {
+                kind: ExprKind::Tuple(elements),
+                span: parser.span_since(open),
+            })
         })
     }
 
@@ -437,15 +520,24 @@ impl Parser {
         let open = self.expect(&TokenKind::LBracket)?;
         self.with_struct_literals(true, |parser| {
             if parser.eat(&TokenKind::RBracket) {
-                return Ok(Expr { kind: ExprKind::Array(Vec::new()), span: parser.span_since(open) });
+                return Ok(Expr {
+                    kind: ExprKind::Array(Vec::new()),
+                    span: parser.span_since(open),
+                });
             }
 
             let first = parser.parse_expr()?;
             if parser.eat(&TokenKind::Semicolon) {
                 let count = parser.parse_expr()?;
                 parser.expect_closing(&TokenKind::RBracket, open)?;
-                let kind = ExprKind::ArrayRepeat { value: Box::new(first), count: Box::new(count) };
-                return Ok(Expr { kind, span: parser.span_since(open) });
+                let kind = ExprKind::ArrayRepeat {
+                    value: Box::new(first),
+                    count: Box::new(count),
+                };
+                return Ok(Expr {
+                    kind,
+                    span: parser.span_since(open),
+                });
             }
 
             let mut elements = vec![first];
@@ -456,7 +548,10 @@ impl Parser {
                 elements.push(parser.parse_expr()?);
             }
             parser.expect_closing(&TokenKind::RBracket, open)?;
-            Ok(Expr { kind: ExprKind::Array(elements), span: parser.span_since(open) })
+            Ok(Expr {
+                kind: ExprKind::Array(elements),
+                span: parser.span_since(open),
+            })
         })
     }
 
@@ -466,7 +561,10 @@ impl Parser {
             return self.parse_map();
         }
         let block = self.parse_block()?;
-        Ok(Expr { span: block.span, kind: ExprKind::Block(block) })
+        Ok(Expr {
+            span: block.span,
+            kind: ExprKind::Block(block),
+        })
     }
 
     /// Czy `{` zaczyna mapę `{ klucz: wartość }`, a nie blok? Sprawdzamy, czy po
@@ -475,7 +573,11 @@ impl Parser {
         self.lookahead(|parser| {
             parser.bump(); // `{`
             parser.with_struct_literals(true, Self::parse_expr)?;
-            if parser.at(&TokenKind::Colon) { Ok(()) } else { Err(crate::parser::Reported) }
+            if parser.at(&TokenKind::Colon) {
+                Ok(())
+            } else {
+                Err(crate::parser::Reported)
+            }
         })
     }
 
@@ -488,7 +590,10 @@ impl Parser {
             let value = parser.parse_expr()?;
             Ok(MapEntry { key, value })
         })?;
-        Ok(Expr { kind: ExprKind::Map(entries), span: self.span_since(start) })
+        Ok(Expr {
+            kind: ExprKind::Map(entries),
+            span: self.span_since(start),
+        })
     }
 
     /// `|a, b| a + b`, `|n : i32| -> i32 { n * 2 }`, `|| 42`.
@@ -498,8 +603,18 @@ impl Parser {
         while !self.at(&TokenKind::Pipe) && !self.at_eof() {
             let start = self.span();
             let pattern = self.parse_single_pattern()?;
-            let ty = if self.eat(&TokenKind::Colon) { Some(self.parse_type()?) } else { None };
-            parameters.push(Param { pattern, mode: ParamMode::Borrow, ty, default: None, span: self.span_since(start) });
+            let ty = if self.eat(&TokenKind::Colon) {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            parameters.push(Param {
+                pattern,
+                mode: ParamMode::Borrow,
+                ty,
+                default: None,
+                span: self.span_since(start),
+            });
             if !self.eat(&TokenKind::Comma) {
                 break;
             }
@@ -510,13 +625,26 @@ impl Parser {
         let (returns, body) = if self.eat_arrow() {
             let returns = self.parse_type()?;
             let block = self.parse_block()?;
-            (Some(returns), Expr { span: block.span, kind: ExprKind::Block(block) })
+            (
+                Some(returns),
+                Expr {
+                    span: block.span,
+                    kind: ExprKind::Block(block),
+                },
+            )
         } else {
             (None, self.parse_expr()?)
         };
 
-        let kind = ExprKind::Closure { parameters, returns, body: Box::new(body) };
-        Ok(Expr { kind, span: self.span_since(open) })
+        let kind = ExprKind::Closure {
+            parameters,
+            returns,
+            body: Box::new(body),
+        };
+        Ok(Expr {
+            kind,
+            span: self.span_since(open),
+        })
     }
 
     // ---------- sterowanie ----------
@@ -545,7 +673,9 @@ impl Parser {
             if self.eat_keyword(Keyword::Elif) {
                 continue;
             }
-            if self.at_keyword(Keyword::Else) && self.nth_kind(1) == &TokenKind::Keyword(Keyword::If) {
+            if self.at_keyword(Keyword::Else)
+                && self.nth_kind(1) == &TokenKind::Keyword(Keyword::If)
+            {
                 self.bump(); // `else`
                 self.bump(); // `if`
                 continue;
@@ -553,8 +683,18 @@ impl Parser {
             break;
         }
 
-        let else_block = if self.eat_keyword(Keyword::Else) { Some(self.parse_block()?) } else { None };
-        Ok(Expr { kind: ExprKind::If { branches, else_block }, span: self.span_since(start) })
+        let else_block = if self.eat_keyword(Keyword::Else) {
+            Some(self.parse_block()?)
+        } else {
+            None
+        };
+        Ok(Expr {
+            kind: ExprKind::If {
+                branches,
+                else_block,
+            },
+            span: self.span_since(start),
+        })
     }
 
     /// `match x { wzorzec [if warunek] => wartość, ... }`
@@ -571,7 +711,10 @@ impl Parser {
                 arms.push(arm);
 
                 // Przecinek oddziela ramiona; po bloku `{ ... }` można go pominąć.
-                if !parser.eat(&TokenKind::Comma) && !body_is_block && !parser.at(&TokenKind::RBrace) {
+                if !parser.eat(&TokenKind::Comma)
+                    && !body_is_block
+                    && !parser.at(&TokenKind::RBrace)
+                {
                     return Err(parser.unexpected("`,` between match arms"));
                 }
             }
@@ -579,16 +722,28 @@ impl Parser {
             Ok(arms)
         })?;
 
-        Ok(Expr { kind: ExprKind::Match { scrutinee, arms }, span: self.span_since(start) })
+        Ok(Expr {
+            kind: ExprKind::Match { scrutinee, arms },
+            span: self.span_since(start),
+        })
     }
 
     fn parse_match_arm(&mut self) -> ParseResult<MatchArm> {
         let start = self.span();
         let pattern = self.parse_pattern()?;
-        let guard = if self.eat_keyword(Keyword::If) { Some(self.parse_expr()?) } else { None };
+        let guard = if self.eat_keyword(Keyword::If) {
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
         self.expect_arrow()?; // `=>` albo `->`
         let body = self.parse_expr()?;
-        Ok(MatchArm { pattern, guard, body, span: self.span_since(start) })
+        Ok(MatchArm {
+            pattern,
+            guard,
+            body,
+            span: self.span_since(start),
+        })
     }
 
     /// `for wzorzec in kolekcja { ... }`
@@ -598,7 +753,14 @@ impl Parser {
         self.expect_keyword(Keyword::In)?;
         let iterable = Box::new(self.parse_condition()?);
         let body: Block = self.parse_block()?;
-        Ok(Expr { kind: ExprKind::For { pattern, iterable, body }, span: self.span_since(start) })
+        Ok(Expr {
+            kind: ExprKind::For {
+                pattern,
+                iterable,
+                body,
+            },
+            span: self.span_since(start),
+        })
     }
 
     /// `while warunek { ... }`
@@ -606,11 +768,20 @@ impl Parser {
         let start = self.expect_keyword(Keyword::While)?;
         let condition = Box::new(self.parse_condition()?);
         let body = self.parse_block()?;
-        Ok(Expr { kind: ExprKind::While { condition, body }, span: self.span_since(start) })
+        Ok(Expr {
+            kind: ExprKind::While { condition, body },
+            span: self.span_since(start),
+        })
     }
 }
 
 fn unary(op: UnaryOp, operand: Expr, start: Span) -> Expr {
     let span = start.to(operand.span);
-    Expr { kind: ExprKind::Unary { op, operand: Box::new(operand) }, span }
+    Expr {
+        kind: ExprKind::Unary {
+            op,
+            operand: Box::new(operand),
+        },
+        span,
+    }
 }

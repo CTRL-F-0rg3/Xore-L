@@ -13,7 +13,8 @@ impl Parser {
         let kind = match self.kind() {
             TokenKind::LBracket => self.parse_array_type()?,
             TokenKind::LParen => {
-                let mut elements = self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_type)?;
+                let mut elements =
+                    self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_type)?;
                 // `(T)` to po prostu `T` w nawiasie, a nie krotka.
                 if elements.len() == 1 {
                     elements.pop().expect("sprawdzona długość").kind
@@ -23,20 +24,30 @@ impl Parser {
             }
             TokenKind::Keyword(Keyword::Fn) => {
                 self.bump();
-                let parameters = self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_type)?;
+                let parameters =
+                    self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_type)?;
                 self.expect_arrow()?;
                 let returns = Box::new(self.parse_type()?);
-                TypeKind::Function { parameters, returns }
+                TypeKind::Function {
+                    parameters,
+                    returns,
+                }
             }
             _ if self.at_path_start() => TypeKind::Path(self.parse_type_path()?),
             _ => return Err(self.unexpected("a type")),
         };
 
-        let mut ty = Type { kind, span: self.span_since(start) };
+        let mut ty = Type {
+            kind,
+            span: self.span_since(start),
+        };
 
         // `T?` — typ opcjonalny (można zagnieżdżać: `T??`).
         while self.eat(&TokenKind::Question) {
-            ty = Type { kind: TypeKind::Optional(Box::new(ty)), span: self.span_since(start) };
+            ty = Type {
+                kind: TypeKind::Optional(Box::new(ty)),
+                span: self.span_since(start),
+            };
         }
         Ok(ty)
     }
@@ -45,7 +56,11 @@ impl Parser {
     fn parse_array_type(&mut self) -> ParseResult<TypeKind> {
         let open = self.expect(&TokenKind::LBracket)?;
         let element = Box::new(self.parse_type()?);
-        let size = if self.eat(&TokenKind::Semicolon) { Some(Box::new(self.parse_expr()?)) } else { None };
+        let size = if self.eat(&TokenKind::Semicolon) {
+            Some(Box::new(self.parse_expr()?))
+        } else {
+            None
+        };
         self.expect_closing(&TokenKind::RBracket, open)?;
         Ok(TypeKind::Array { element, size })
     }
@@ -56,13 +71,20 @@ impl Parser {
         let mut segments = Vec::new();
         loop {
             let ident = self.parse_path_segment_name()?;
-            let generics = if self.at(&TokenKind::Lt) { self.parse_generic_arguments()? } else { Vec::new() };
+            let generics = if self.at(&TokenKind::Lt) {
+                self.parse_generic_arguments()?
+            } else {
+                Vec::new()
+            };
             segments.push(PathSegment { ident, generics });
             if !self.eat(&TokenKind::ColonColon) {
                 break;
             }
         }
-        Ok(Path { segments, span: self.span_since(start) })
+        Ok(Path {
+            segments,
+            span: self.span_since(start),
+        })
     }
 
     /// Ścieżka bez generyków, np. `Shape::Circle` we wzorcach albo `Ord` w ograniczeniach.
@@ -71,19 +93,26 @@ impl Parser {
         let mut segments = Vec::new();
         loop {
             let ident = self.parse_path_segment_name()?;
-            segments.push(PathSegment { ident, generics: Vec::new() });
+            segments.push(PathSegment {
+                ident,
+                generics: Vec::new(),
+            });
             if !self.eat(&TokenKind::ColonColon) {
                 break;
             }
         }
-        Ok(Path { segments, span: self.span_since(start) })
+        Ok(Path {
+            segments,
+            span: self.span_since(start),
+        })
     }
 
     /// Czy bieżący token może zaczynać ścieżkę?
     pub(crate) fn at_path_start(&self) -> bool {
         matches!(
             self.kind(),
-            TokenKind::Ident(_) | TokenKind::Keyword(Keyword::SelfType | Keyword::SelfValue | Keyword::Crate)
+            TokenKind::Ident(_)
+                | TokenKind::Keyword(Keyword::SelfType | Keyword::SelfValue | Keyword::Crate)
         )
     }
 
@@ -91,9 +120,9 @@ impl Parser {
     pub(crate) fn parse_path_segment_name(&mut self) -> ParseResult<Ident> {
         let name = match self.kind() {
             TokenKind::Ident(name) => name.clone(),
-            TokenKind::Keyword(keyword @ (Keyword::SelfType | Keyword::SelfValue | Keyword::Crate)) => {
-                keyword.as_str().to_string()
-            }
+            TokenKind::Keyword(
+                keyword @ (Keyword::SelfType | Keyword::SelfValue | Keyword::Crate),
+            ) => keyword.as_str().to_string(),
             _ => return Err(self.unexpected("a name")),
         };
         let span = self.bump().span;
@@ -123,7 +152,11 @@ impl Parser {
         let mut params = Vec::new();
         while !self.at_closing_angle() && !self.at_eof() {
             let name = self.expect_ident("a generic parameter name")?;
-            let bounds = if self.eat(&TokenKind::Colon) { self.parse_bounds()? } else { Vec::new() };
+            let bounds = if self.eat(&TokenKind::Colon) {
+                self.parse_bounds()?
+            } else {
+                Vec::new()
+            };
             params.push(GenericParam { name, bounds });
             if !self.eat(&TokenKind::Comma) {
                 break;

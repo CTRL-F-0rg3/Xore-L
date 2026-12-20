@@ -10,8 +10,8 @@
 //     let mut token : Token = lexer.next_token();
 //     while token.kind != Eof { ...; token = lexer.next_token(); }
 
-use crate::diagnostics;
-use crate::diagnostics::Source;
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::lexer::cursor::Cursor;
 use crate::lexer::literals;
 use crate::lexer::token;
@@ -19,23 +19,24 @@ use crate::lexer::token::{Token, TokenKind};
 use crate::text::chars;
 
 public struct Lexer {
-    public source      : Source,
-    public cursor      : Cursor,
-    // ile błędów zgłosił lekser
-    public error_count : u32,
+    // numer pliku (do miejsc w komunikatach o błędach)
+    public file   : usize,
+    public cursor : Cursor,
     // gdzie w pliku zaczyna się czytany tekst (0, chyba że czytamy kawałek pliku)
-    public offset      : usize,
+    public offset : usize,
+    // zgłoszone błędy, w kolejności znalezienia
+    public errors : [Diagnostic],
 }
 
 impl Lexer {
-    public fn new(source : Source) -> Self {
-        Self { source, cursor: Cursor::new(source.text), error_count: 0, offset: 0 }
+    public fn new(file : usize, text : str) -> Self {
+        Self { file, cursor: Cursor::new(text), offset: 0, errors: [] }
     }
 
     // Lekser kawałka pliku `text`, który zaczyna się w bajcie `offset` (np. wartość z `f"{...}"`).
     // Położenia tokenów i błędów są liczone w całym pliku.
-    public fn new_at(source : Source, text : str, offset : usize) -> Self {
-        Self { source, cursor: Cursor::new(text), error_count: 0, offset }
+    public fn new_at(file : usize, text : str, offset : usize) -> Self {
+        Self { file, cursor: Cursor::new(text), offset, errors: [] }
     }
 
     // Następny token. Na końcu pliku — `Eof` (także przy kolejnych wywołaniach).
@@ -57,12 +58,24 @@ impl Lexer {
         Token { kind: TokenKind::Eof, start: self.cursor.pos, end: self.cursor.pos }
     }
 
-    // Zgłasza błąd w miejscu `offset`. Lekser czyta dalej, żeby znaleźć kolejne.
-    public fn report(mut self, code : str, message : str, detail : str, offset : usize) -> unit {
-        diagnostics::report_error(self.source, code, message, detail, offset + self.offset);
-        self.error_count += 1;
+    // Zakres od `start` do bieżącej pozycji kursora (w całym pliku).
+    public fn span_from(self, start : usize) -> Span {
+        diagnostic::span(self.file, self.offset + start, self.offset + self.cursor.pos)
+    }
+
+    // Zakres dokładnie od `start` do `end`.
+    public fn span_at(self, start : usize, end : usize) -> Span {
+        diagnostic::span(self.file, self.offset + start, self.offset + end)
+    }
+
+    // Zapisuje błąd. Lekser czyta dalej, żeby znaleźć kolejne.
+    public fn report(mut self, own error : Diagnostic) -> unit {
+        self.errors.push(error);
     }
 }
+
+// Nowy błąd w miejscu `at`.
+public fn error(code : str, at : Span) -> Diagnostic = diagnostic::error(code, at.file, at.start, at.end);
 
 // Wszystkie tokeny naraz; ostatni to zawsze `Eof`.
 public fn tokenize(mut lexer : Lexer) -> [Token] {
@@ -133,7 +146,12 @@ fn block_comment(mut lexer : Lexer) -> unit {
                 return;
             }
         } elif lexer.cursor.at_end() {
-            lexer.report("E0008", "this comment is never closed", "", start);
+            let opening : Span = lexer.span_at(start, start + 2);
+            lexer.report(
+                error("E0008", opening)
+                    .label("this comment is never closed")
+                    .help("add `*/` where the comment should end"),
+            );
             return;
         } else {
             lexer.cursor.bump();
@@ -162,7 +180,12 @@ fn directive(mut lexer : Lexer) -> TokenKind {
     lexer.cursor.bump(); // `#`
 
     if not chars::is_identifier_start(lexer.cursor.peek()) {
-        lexer.report("E0009", "expected a directive name right after `#`", "", start);
+        let hash : Span = lexer.span_from(start);
+        lexer.report(
+            error("E0009", hash)
+                .label("expected a directive name right after `#`")
+                .suggestion("for example:", "#included <\"file.xrh\">;"),
+        );
         return TokenKind::Invalid;
     }
 
@@ -189,6 +212,7 @@ fn operator(mut lexer : Lexer, c : char) -> TokenKind {
     let start : usize = lexer.cursor.pos;
     lexer.cursor.bump();
     let character : str = lexer.cursor.slice_from(start);
-    lexer.report("E0001", "this character is not valid here:", character, start);
+    let at : Span = lexer.span_from(start);
+    lexer.report(error("E0001", at).label(f"`{character}` is not valid here"));
     TokenKind::Invalid
 }

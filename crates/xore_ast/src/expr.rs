@@ -31,33 +31,73 @@ pub enum ExprKind {
     /// `[1, 2, 3]`
     Array(Vec<Expr>),
     /// `[0; 8]`
-    ArrayRepeat { value: Box<Expr>, count: Box<Expr> },
+    ArrayRepeat {
+        value: Box<Expr>,
+        count: Box<Expr>,
+    },
     /// `{ "a": 1, "b": 2 }`
     Map(Vec<MapEntry>),
     /// `Point { x: 1.0, y }` albo `Point { x: 5.0, ..p }`
-    StructLiteral { path: Path, fields: Vec<FieldInit>, base: Option<Box<Expr>> },
+    StructLiteral {
+        path: Path,
+        fields: Vec<FieldInit>,
+        base: Option<Box<Expr>>,
+    },
     /// `{ ... }`
     Block(Block),
 
     // ----- operatory -----
-    Unary { op: UnaryOp, operand: Box<Expr> },
-    Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
     /// `a..b` albo `a..=b`
-    Range { start: Box<Expr>, end: Box<Expr>, inclusive: bool },
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     /// `x as f64`
-    Cast { value: Box<Expr>, ty: Type },
+    Cast {
+        value: Box<Expr>,
+        ty: Type,
+    },
 
     // ----- wywołania i dostęp -----
     /// `f(a, b)`, także z nazwanymi argumentami: `load(path, mode: Strict)`
-    Call { callee: Box<Expr>, arguments: Vec<Argument> },
+    Call {
+        callee: Box<Expr>,
+        arguments: Vec<Argument>,
+    },
     /// `x.to_str()`, `"1".parse<i32>()`, `maybe?.abs()` (`optional == true`)
-    MethodCall { receiver: Box<Expr>, method: Ident, generics: Vec<Type>, arguments: Vec<Argument>, optional: bool },
+    MethodCall {
+        receiver: Box<Expr>,
+        method: Ident,
+        generics: Vec<Type>,
+        arguments: Vec<Argument>,
+        optional: bool,
+    },
     /// `p.x`, `maybe?.x` (`optional == true`)
-    Field { object: Box<Expr>, field: Ident, optional: bool },
+    Field {
+        object: Box<Expr>,
+        field: Ident,
+        optional: bool,
+    },
     /// `tup.0`
-    TupleField { object: Box<Expr>, index: u32 },
+    TupleField {
+        object: Box<Expr>,
+        index: u32,
+    },
     /// `arr[0]`, `arr[1..4]`
-    Index { object: Box<Expr>, index: Box<Expr> },
+    Index {
+        object: Box<Expr>,
+        index: Box<Expr>,
+    },
     /// `wynik?` — przekaż błąd albo `none` dalej
     Try(Box<Expr>),
     /// `await zadanie`
@@ -65,12 +105,29 @@ pub enum ExprKind {
 
     // ----- sterowanie -----
     /// `if a { } elif b { } else { }` — `else if` i `elif` znaczą to samo
-    If { branches: Vec<IfBranch>, else_block: Option<Block> },
-    Match { scrutinee: Box<Expr>, arms: Vec<MatchArm> },
-    For { pattern: Pattern, iterable: Box<Expr>, body: Block },
-    While { condition: Box<Expr>, body: Block },
+    If {
+        branches: Vec<IfBranch>,
+        else_block: Option<Block>,
+    },
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
+    For {
+        pattern: Pattern,
+        iterable: Box<Expr>,
+        body: Block,
+    },
+    While {
+        condition: Box<Expr>,
+        body: Block,
+    },
     /// `|n : i32| -> i32 { n * 2 }`, `|n| n + 1`
-    Closure { parameters: Vec<Param>, returns: Option<Type>, body: Box<Expr> },
+    Closure {
+        parameters: Vec<Param>,
+        returns: Option<Type>,
+        body: Box<Expr>,
+    },
     Return(Option<Box<Expr>>),
     /// `fail "komunikat"` — zakończ funkcję błędem
     Fail(Box<Expr>),
@@ -203,7 +260,11 @@ pub enum StmtKind {
     Let(Let),
     Const(Const),
     /// `x = 1;`, `counter += 1;`
-    Assign { target: Expr, op: AssignOp, value: Expr },
+    Assign {
+        target: Expr,
+        op: AssignOp,
+        value: Expr,
+    },
     /// Wyrażenie użyte jako instrukcja, np. `print(x);` albo `if ... { }`.
     Expr(Expr),
 }

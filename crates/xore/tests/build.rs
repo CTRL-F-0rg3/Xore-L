@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
 /// Osobny katalog na artefakty każdego testu (testy działają równolegle).
@@ -16,21 +19,40 @@ fn out_dir(test: &str) -> PathBuf {
 }
 
 fn xore(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_xore")).args(args).env("NO_COLOR", "1").output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_xore"))
+        .args(args)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
 }
 
 fn build(example: &str, out: &Path, extra: &[&str]) -> Output {
-    let main = repository().join("examples").join(example).join("main.xore");
-    let mut args = vec!["build", main.to_str().unwrap(), "--out-dir", out.to_str().unwrap()];
+    let main = repository()
+        .join("examples")
+        .join(example)
+        .join("main.xore");
+    let mut args = vec![
+        "build",
+        main.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ];
     args.extend(extra);
     let output = xore(&args);
-    assert!(output.status.success(), "build failed:\n{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     output
 }
 
 fn run(program: &Path) -> (String, Option<i32>) {
     let output = Command::new(program).output().unwrap();
-    (String::from_utf8_lossy(&output.stdout).into_owned(), output.status.code())
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        output.status.code(),
+    )
 }
 
 #[test]
@@ -50,9 +72,16 @@ fn features_produce_expected_output() {
     build("features", &out, &[]);
     let (stdout, code) = run(&out.join("main"));
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(&lines[..5], ["zero", "small", "medium", "negative", "large"]);
+    assert_eq!(
+        &lines[..5],
+        ["zero", "small", "medium", "negative", "large"]
+    );
     assert!(stdout.contains("Siema, xore\n16\n42\n10000\n"));
-    assert_eq!(code, Some(101), "the last line indexes out of bounds and panics");
+    assert_eq!(
+        code,
+        Some(101),
+        "the last line indexes out of bounds and panics"
+    );
 }
 
 #[test]
@@ -63,14 +92,24 @@ fn freestanding_elf_and_bin() {
     assert_eq!(code, Some(250));
 
     let bin = std::fs::read(out.join("main.bin")).unwrap();
-    assert!(!bin.is_empty() && !bin.starts_with(b"\x7fELF"), "a .bin is a raw image, not an ELF file");
+    assert!(
+        !bin.is_empty() && !bin.starts_with(b"\x7fELF"),
+        "a .bin is a raw image, not an ELF file"
+    );
 }
 
 #[test]
 fn intermediate_artifacts() {
     let out = out_dir("artifacts");
     build("bare", &out, &["--emit", "ll,asm,obj,xrb"]);
-    for file in ["main.ll", "main.s", "main.o", "main.xrb", "exe/xrb/main.xrb", "exe/xrb/core.math.xrb"] {
+    for file in [
+        "main.ll",
+        "main.s",
+        "main.o",
+        "main.xrb",
+        "exe/xrb/main.xrb",
+        "exe/xrb/core.math.xrb",
+    ] {
         assert!(out.join(file).is_file(), "missing {file}");
     }
     let ir = std::fs::read_to_string(out.join("main.ll")).unwrap();
@@ -82,12 +121,22 @@ fn compile_errors_are_reported() {
     let out = out_dir("errors");
     let source = out.join("broken.xore");
     std::fs::create_dir_all(&out).unwrap();
-    std::fs::write(&source, "fn main() -> unit {\n    let x : u8 = \"text\";\n}\n").unwrap();
+    std::fs::write(
+        &source,
+        "fn main() -> unit {\n    let x : u8 = \"text\";\n}\n",
+    )
+    .unwrap();
     let output = xore(&["build", source.to_str().unwrap()]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(stderr.contains("error[E0301]") || stderr.contains("error[E0300]"), "{stderr}");
-    assert!(stderr.contains("could not compile `broken` due to 1 previous error"), "{stderr}");
+    assert!(
+        stderr.contains("error[E0301]") || stderr.contains("error[E0300]"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("could not compile `broken` due to 1 previous error"),
+        "{stderr}"
+    );
 }
 
 /// Duże tablice budujemy w pamięci (memset/memmove), a nie jako jedną wartość LLVM:
@@ -112,9 +161,21 @@ fn large_arrays_and_self_referencing_assignment() {
     )
     .unwrap();
     let started = std::time::Instant::now();
-    let output = xore(&["build", source.to_str().unwrap(), "--out-dir", out.to_str().unwrap()]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert!(started.elapsed().as_secs() < 20, "compiling large arrays must be fast");
+    let output = xore(&[
+        "build",
+        source.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        started.elapsed().as_secs() < 20,
+        "compiling large arrays must be fast"
+    );
     assert_eq!(run(&out.join("main")).1, Some(21));
 }
 
@@ -124,8 +185,17 @@ fn build_source(test: &str, source: &str) -> PathBuf {
     std::fs::create_dir_all(&out).unwrap();
     let path = out.join("main.xore");
     std::fs::write(&path, source).unwrap();
-    let output = xore(&["build", path.to_str().unwrap(), "--out-dir", out.to_str().unwrap()]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = xore(&[
+        "build",
+        path.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     out.join("main")
 }
 
@@ -175,12 +245,20 @@ fn invalid_mut_arguments_are_reported() {
          }\n",
     )
     .unwrap();
-    let output = xore(&["build", source.to_str().unwrap(), "--out-dir", out.to_str().unwrap()]);
+    let output = xore(&[
+        "build",
+        source.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert_eq!(stderr.matches("error[E0412]").count(), 3, "{stderr}");
     assert!(stderr.contains("`count` is not `mut`"), "{stderr}");
-    assert!(stderr.contains("needs a variable, not a temporary value"), "{stderr}");
+    assert!(
+        stderr.contains("needs a variable, not a temporary value"),
+        "{stderr}"
+    );
     assert!(stderr.contains("`n` is used here too"), "{stderr}");
 }
 
@@ -209,11 +287,20 @@ fn program_reads_arguments_and_files() {
 /// Lekser napisany w xore (`selfhost/`) musi dawać dokładnie te same tokeny co lekser w Rust.
 /// Lekser i parser w xore (selfhost) dają to samo co `xore tokens` i `xore ast`.
 #[test]
-fn selfhost_matches_rust_lexer_and_parser() {
+fn selfhost_matches_rust_front_end() {
     let out = out_dir("selfhost");
     let main = repository().join("selfhost").join("main.xore");
-    let output = xore(&["build", main.to_str().unwrap(), "--out-dir", out.to_str().unwrap()]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = xore(&[
+        "build",
+        main.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let files = [
         "skladnia_v3.xore",
@@ -223,16 +310,122 @@ fn selfhost_matches_rust_lexer_and_parser() {
         "selfhost/syntax/printer.xro",
         "lib/std/io.xro",
         "examples/lists/main.xore",
+        "selfhost/tests/errors/lexer.xore",
+        "selfhost/tests/errors/parser.xore",
+        "selfhost/tests/errors/format.xore",
+        "selfhost/tests/errors/recovery.xore",
     ];
     for command in ["tokens", "ast"] {
         for file in files {
             let path = repository().join(file);
             let rust = xore(&[command, path.to_str().unwrap()]);
-            let selfhost = Command::new(out.join("main")).arg(command).arg(&path).output().unwrap();
+            let selfhost = Command::new(out.join("main"))
+                .arg(command)
+                .arg(&path)
+                .env("NO_COLOR", "1")
+                .output()
+                .unwrap();
             assert!(!rust.stdout.is_empty());
-            assert!(rust.stdout == selfhost.stdout, "different `{command}` output for {file}");
+            assert!(
+                rust.stdout == selfhost.stdout,
+                "different `{command}` output for {file}"
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&rust.stderr),
+                String::from_utf8_lossy(&selfhost.stderr),
+                "different `{command}` errors for {file}"
+            );
+            assert_eq!(
+                rust.status.code(),
+                selfhost.status.code(),
+                "different `{command}` exit code for {file}"
+            );
         }
     }
+    // Loader: te same moduły, pliki, nagłówki i błędy co `xore modules`.
+    let library = repository().join("lib");
+    for file in [
+        "selfhost/main.xore",
+        "selfhost/tests/loader/main.xore",
+        "selfhost/tests/loader_errors/main.xore",
+        "examples/bare/main.xore",
+    ] {
+        let path = repository().join(file);
+        let rust = Command::new(env!("CARGO_BIN_EXE_xore"))
+            .args(["modules", path.to_str().unwrap()])
+            .env("NO_COLOR", "1")
+            .env("XORE_LIB", &library)
+            .output()
+            .unwrap();
+        let selfhost = Command::new(out.join("main"))
+            .args(["modules", path.to_str().unwrap()])
+            .env("NO_COLOR", "1")
+            .env("XORE_LIB", &library)
+            .output()
+            .unwrap();
+        assert!(!rust.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&rust.stdout),
+            String::from_utf8_lossy(&selfhost.stdout),
+            "different `modules` output for {file}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&rust.stderr),
+            String::from_utf8_lossy(&selfhost.stderr),
+            "different `modules` errors for {file}"
+        );
+        assert_eq!(
+            rust.status.code(),
+            selfhost.status.code(),
+            "different `modules` exit code for {file}"
+        );
+    }
+
+    // Analiza: te same błędy co `xore build` (stdout `build` to postęp, więc go pomijamy).
+    for file in [
+        "selfhost/main.xore",
+        "examples/features/main.xore",
+        "selfhost/tests/sema/names.xore",
+        "selfhost/tests/sema/types.xore",
+        "selfhost/tests/sema/calls.xore",
+        "selfhost/tests/sema/control.xore",
+        "selfhost/tests/sema/ownership.xore",
+        "selfhost/tests/sema/items.xore",
+        "selfhost/tests/sema/main_signature.xore",
+        "selfhost/tests/sema/modules/main.xore",
+    ] {
+        let path = repository().join(file);
+        let rust = Command::new(env!("CARGO_BIN_EXE_xore"))
+            .args(["build", path.to_str().unwrap(), "--out-dir"])
+            .arg(out.join("analyze"))
+            .env("NO_COLOR", "1")
+            .env("XORE_LIB", &library)
+            .output()
+            .unwrap();
+        let selfhost = Command::new(out.join("main"))
+            .args(["analyze", path.to_str().unwrap()])
+            .env("NO_COLOR", "1")
+            .env("XORE_LIB", &library)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&rust.stderr),
+            String::from_utf8_lossy(&selfhost.stderr),
+            "different `analyze` errors for {file}"
+        );
+        assert_eq!(
+            rust.status.code(),
+            selfhost.status.code(),
+            "different `analyze` exit code for {file}"
+        );
+        if file.starts_with("selfhost/tests/sema/") {
+            assert!(!rust.status.success(), "{file} should not compile");
+        }
+    }
+
+    // Pliki z błędami muszą faktycznie dawać błędy, inaczej test niczego nie sprawdza.
+    let broken = repository().join("selfhost/tests/errors/parser.xore");
+    assert!(!xore(&["ast", broken.to_str().unwrap()]).stderr.is_empty());
 }
 
 #[test]
@@ -263,7 +456,9 @@ fn ownership_errors_are_reported() {
     let out = out_dir("ownership_errors");
     std::fs::create_dir_all(&out).unwrap();
     let source = out.join("bad.xore");
-    std::fs::write(&source, r#"struct Bag { items : [i64] }
+    std::fs::write(
+        &source,
+        r#"struct Bag { items : [i64] }
 
 fn keep(own values : [i64]) -> i64 { values.len() as i64 }
 
@@ -285,21 +480,36 @@ fn main() -> unit {
         keep(looped);
     }
 }
-"#).unwrap();
-    let output = xore(&["build", source.to_str().unwrap(), "--out-dir", out.to_str().unwrap()]);
+"#,
+    )
+    .unwrap();
+    let output = xore(&[
+        "build",
+        source.to_str().unwrap(),
+        "--out-dir",
+        out.to_str().unwrap(),
+    ]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert_eq!(stderr.matches("error[E0413]").count(), 2, "{stderr}");
     assert_eq!(stderr.matches("error[E0414]").count(), 1, "{stderr}");
     assert_eq!(stderr.matches("error[E0415]").count(), 1, "{stderr}");
-    assert!(stderr.contains("`first` is used here after it was moved"), "{stderr}");
-    assert!(stderr.contains("in the previous turn of the loop"), "{stderr}");
+    assert!(
+        stderr.contains("`first` is used here after it was moved"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("in the previous turn of the loop"),
+        "{stderr}"
+    );
 }
 
 /// `==` na enumach z danymi, strukturach, listach, drzewach i `T?` (pole po polu).
 #[test]
 fn structural_equality() {
-    let program = build_source("equality", r#"enum Keyword { Let, Fn }
+    let program = build_source(
+        "equality",
+        r#"enum Keyword { Let, Fn }
 enum Kind { Comma, Ident(str), Keyword(Keyword), Pair(i64, f64) }
 struct Point { x : i64, name : str, tags : [str] }
 enum Tree { Leaf(i64), Node([Tree]) }
@@ -334,7 +544,8 @@ fn main() -> unit {
     print(xs == ys);
     print([1, 2] == [1, 2]);
 }
-"#);
+"#,
+    );
     let expected = "true false true true true false true true false true false true false true true false true ";
     assert_eq!(run(&program).0.replace('\n', " "), expected);
 }

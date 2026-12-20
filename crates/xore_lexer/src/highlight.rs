@@ -59,6 +59,9 @@ fn is_type_name(name: &str) -> bool {
 /// Komentarz w przerwie między tokenami: od `//` albo `/*` do końca przerwy.
 fn find_comment(line: &str, gap: Range<usize>) -> Option<Range<usize>> {
     let text = &line[gap.clone()];
-    let offset = [text.find("//"), text.find("/*")].into_iter().flatten().min()?;
+    let offset = [text.find("//"), text.find("/*")]
+        .into_iter()
+        .flatten()
+        .min()?;
     Some(gap.start + offset..gap.end)
 }

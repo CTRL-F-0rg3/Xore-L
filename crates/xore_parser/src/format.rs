@@ -16,7 +16,9 @@ use crate::parser::{ParseResult, Parser};
 
 impl Parser {
     pub(crate) fn parse_format_string(&mut self) -> ParseResult<Expr> {
-        let TokenKind::FormatStr(raw) = self.kind().clone() else { return Err(self.unexpected("an `f\"...\"` string")) };
+        let TokenKind::FormatStr(raw) = self.kind().clone() else {
+            return Err(self.unexpected("an `f\"...\"` string"));
+        };
         let span = self.bump().span;
         // Tekst zaczyna się za `f"`.
         let content_start = span.start as usize + 2;
@@ -33,7 +35,11 @@ impl Parser {
                 }
                 '{' => {
                     let Some(end) = closing_brace(&raw, position) else {
-                        let at = Span::new(span.file, content_start + position, content_start + position + 1);
+                        let at = Span::new(
+                            span.file,
+                            content_start + position,
+                            content_start + position + 1,
+                        );
                         let error = Diagnostic::error(&E0107, at)
                             .label("this `{` is never closed")
                             .help("close the value with `}`, or write `\\{` for the brace itself");
@@ -42,7 +48,9 @@ impl Parser {
                     };
                     let value_start = content_start + position + 1;
                     // Błędna wartość nie dzieli tekstu: tekst przed nią i za nią to jeden kawałek.
-                    if let Some(value) = self.parse_format_value(&raw[position + 1..end], value_start, span) {
+                    if let Some(value) =
+                        self.parse_format_value(&raw[position + 1..end], value_start, span)
+                    {
                         if !text.is_empty() {
                             parts.push(FormatPart::Text(std::mem::take(&mut text)));
                         }
@@ -53,7 +61,11 @@ impl Parser {
                     }
                 }
                 '}' => {
-                    let at = Span::new(span.file, content_start + position, content_start + position + 1);
+                    let at = Span::new(
+                        span.file,
+                        content_start + position,
+                        content_start + position + 1,
+                    );
                     let error = Diagnostic::error(&E0107, at)
                         .label("this `}` has no matching `{`")
                         .suggestion("write the brace itself with a backslash:", "\\}");
@@ -65,11 +77,19 @@ impl Parser {
         if !text.is_empty() {
             parts.push(FormatPart::Text(text));
         }
-        Ok(Expr { kind: ExprKind::Format(parts), span })
+        Ok(Expr {
+            kind: ExprKind::Format(parts),
+            span,
+        })
     }
 
     /// Wyrażenie z `{...}`. `offset` — gdzie w pliku zaczyna się jego tekst.
-    fn parse_format_value(&mut self, source: &str, offset: usize, string_span: Span) -> Option<Expr> {
+    fn parse_format_value(
+        &mut self,
+        source: &str,
+        offset: usize,
+        string_span: Span,
+    ) -> Option<Expr> {
         if source.trim().is_empty() {
             let at = Span::new(string_span.file, offset - 1, offset + source.len() + 1);
             let error = Diagnostic::error(&E0107, at)
@@ -138,7 +158,9 @@ fn unescape(chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>) -> Optio
                 return None;
             }
             chars.next();
-            return u32::from_str_radix(&digits, 16).ok().and_then(char::from_u32);
+            return u32::from_str_radix(&digits, 16)
+                .ok()
+                .and_then(char::from_u32);
         }
         _ => return None,
     };

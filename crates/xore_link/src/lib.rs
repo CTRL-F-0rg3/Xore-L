@@ -28,6 +28,10 @@ pub struct LinkRequest<'a> {
     pub objects: &'a [PathBuf],
     pub output: &'a Path,
     pub kind: LinkKind,
+    /// Dodatkowe argumenty linkera (z plików `lib.link` bibliotek), np. `-lgtk-4`.
+    pub arguments: &'a [String],
+    /// Skrypt linkera dla `.elf` (`ld.lld -T`); `None` — domyślny układ linkera.
+    pub script: Option<&'a Path>,
     /// Platforma docelowa (np. `aarch64-unknown-linux-gnu`); `None` — ta sama co kompilatora.
     pub target: Option<&'a str>,
 }
@@ -50,7 +54,8 @@ pub fn link(request: &LinkRequest) -> Result<(), LinkError> {
 /// Program dla systemu: kompilator C dołącza start programu (`crt1.o`) i bibliotekę C.
 fn link_hosted(request: &LinkRequest) -> Result<(), LinkError> {
     let candidates = from_environment("XORE_CC", &["cc", "clang", "gcc"]);
-    let linker = find_program(&candidates).ok_or_else(|| missing_program("a C compiler to link with", &candidates))?;
+    let linker = find_program(&candidates)
+        .ok_or_else(|| missing_program("a C compiler to link with", &candidates))?;
 
     let mut command = Command::new(&linker);
     if let Some(target) = request.target
@@ -58,27 +63,47 @@ fn link_hosted(request: &LinkRequest) -> Result<(), LinkError> {
     {
         command.arg(format!("--target={target}"));
     }
-    command.args(request.objects).arg("-o").arg(request.output).arg("-lm");
+    command
+        .args(request.objects)
+        .arg("-o")
+        .arg(request.output)
+        .args(request.arguments)
+        .arg("-lm");
     run(command)
 }
 
 /// ELF bez systemu: sam linker, bez biblioteki C, punkt wejścia `_start`.
 fn link_freestanding(request: &LinkRequest) -> Result<(), LinkError> {
     let candidates = from_environment("XORE_LD", &["ld.lld", "ld"]);
-    let linker = find_program(&candidates).ok_or_else(|| missing_program("a linker", &candidates))?;
+    let linker =
+        find_program(&candidates).ok_or_else(|| missing_program("a linker", &candidates))?;
 
     let mut command = Command::new(&linker);
     command
-        .args(["-nostdlib", "-static", "--gc-sections", "-e", "_start", "--build-id=none"])
+        .args([
+            "-nostdlib",
+            "-static",
+            "--gc-sections",
+            "-e",
+            "_start",
+            "--build-id=none",
+        ])
         .args(request.objects)
         .arg("-o")
-        .arg(request.output);
+        .arg(request.output)
+        .args(request.arguments);
+    if let Some(script) = request.script {
+        command.arg("-T").arg(script);
+    }
     run(command)
 }
 
 /// Lista programów do sprawdzenia: najpierw ten ze zmiennej środowiskowej.
 fn from_environment(variable: &str, defaults: &[&str]) -> Vec<String> {
-    let mut candidates: Vec<String> = std::env::var(variable).into_iter().filter(|value| !value.is_empty()).collect();
+    let mut candidates: Vec<String> = std::env::var(variable)
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect();
     candidates.extend(defaults.iter().map(|name| name.to_string()));
     candidates
 }
@@ -93,7 +118,9 @@ fn program_exists(name: &str) -> bool {
     if path.components().count() > 1 {
         return path.is_file();
     }
-    let Some(paths) = std::env::var_os("PATH") else { return false };
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
     std::env::split_paths(&paths).any(|directory| {
         let candidate = directory.join(name);
         candidate.is_file() || candidate.with_extension("exe").is_file()
@@ -130,6 +157,10 @@ fn run(mut command: Command) -> Result<(), LinkError> {
 /// Polecenie w postaci do wyświetlenia, np. `cc build/app.o -o app -lm`.
 fn describe(command: &Command) -> String {
     let mut parts = vec![command.get_program().to_string_lossy().into_owned()];
-    parts.extend(command.get_args().map(|argument| argument.to_string_lossy().into_owned()));
+    parts.extend(
+        command
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned()),
+    );
     parts.join(" ")
 }

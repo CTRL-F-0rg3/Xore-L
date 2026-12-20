@@ -4,8 +4,14 @@
 /// Dzięki temu przykłady kodu w `codes.rs` można wcinać razem z resztą pliku.
 pub(crate) fn dedent(text: &str) -> Vec<&str> {
     let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().position(|line| !line.trim().is_empty()).unwrap_or(lines.len());
-    let last = lines.iter().rposition(|line| !line.trim().is_empty()).map_or(first, |i| i + 1);
+    let first = lines
+        .iter()
+        .position(|line| !line.trim().is_empty())
+        .unwrap_or(lines.len());
+    let last = lines
+        .iter()
+        .rposition(|line| !line.trim().is_empty())
+        .map_or(first, |i| i + 1);
     let lines = &lines[first..last];
 
     let indent = lines
@@ -15,7 +21,10 @@ pub(crate) fn dedent(text: &str) -> Vec<&str> {
         .min()
         .unwrap_or(0);
 
-    lines.iter().map(|line| line.get(indent..).unwrap_or("").trim_end()).collect()
+    lines
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or("").trim_end())
+        .collect()
 }
 
 /// Łamie tekst na linie o szerokości co najwyżej `width` znaków.

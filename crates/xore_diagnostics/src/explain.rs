@@ -1,6 +1,6 @@
 //! Tekst dla `xore explain E0101`: pełne wyjaśnienie błędu z przykładami.
 
-use crate::codes::{lookup, ErrorCode};
+use crate::codes::{ErrorCode, lookup};
 use crate::highlight::Highlight;
 use crate::render::Renderer;
 use crate::style::Style;
@@ -16,7 +16,9 @@ impl Renderer<'_> {
         let mut out = String::new();
 
         // E0101: missing semicolon
-        out += &self.painter.paint(&format!("{}: {}", code.code, code.title), Style::Bold);
+        out += &self
+            .painter
+            .paint(&format!("{}: {}", code.code, code.title), Style::Bold);
         out += "\n\n";
 
         for line in wrap(explanation.summary, TEXT_WIDTH) {
@@ -26,10 +28,12 @@ impl Renderer<'_> {
         out += &self.section("Erroneous code");
         for line in dedent(explanation.erroneous) {
             // Błędny kod jest przygaszony, a napisy w nim czerwone.
-            let painted = self.painter.paint_code(line, self.highlighter, |kind| match kind {
-                Some(Highlight::String) => Style::BadString,
-                _ => Style::Dim,
-            });
+            let painted = self
+                .painter
+                .paint_code(line, self.highlighter, |kind| match kind {
+                    Some(Highlight::String) => Style::BadString,
+                    _ => Style::Dim,
+                });
             out += &format!("{INDENT}{painted}\n");
         }
 
@@ -41,10 +45,12 @@ impl Renderer<'_> {
         out += &self.section("How to fix");
         for line in dedent(explanation.fix) {
             // Poprawiony kod jest zielony, komentarze przygaszone.
-            let painted = self.painter.paint_code(line, self.highlighter, |kind| match kind {
-                Some(Highlight::Comment) => Style::Dim,
-                _ => Style::Suggestion,
-            });
+            let painted = self
+                .painter
+                .paint_code(line, self.highlighter, |kind| match kind {
+                    Some(Highlight::Comment) => Style::Dim,
+                    _ => Style::Suggestion,
+                });
             out += &format!("{INDENT}{painted}\n");
         }
 

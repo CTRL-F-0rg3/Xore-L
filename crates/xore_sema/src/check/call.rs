@@ -1,22 +1,34 @@
 //! Wywołania funkcji i metod, wbudowany `print`, struktury, pola i tablice.
 
 use xore_ast as ast;
-use xore_diagnostics::{Diagnostic, E0204, E0205, E0300, E0303, E0306, E0307, E0308, E0309, E0406, E0409, E0410, E0411, E0412};
+use xore_diagnostics::{
+    Diagnostic, E0204, E0205, E0300, E0303, E0306, E0307, E0308, E0309, E0406, E0409, E0410, E0411,
+    E0412,
+};
 use xore_span::Span;
 
-use super::expr::error_expr;
 use super::BodyChecker;
-use crate::analyzer::{most_similar, Binding};
+use super::expr::error_expr;
+use crate::analyzer::{Binding, most_similar};
 use crate::hir::{Block, Expr, ExprKind, FunctionId, LocalId, Ownership, ParamMode, Stmt};
-use crate::types::{FloatType, IntType, Type, POINTER_BITS};
+use crate::types::{FloatType, IntType, POINTER_BITS, Type};
 
 /// Typ wyniku `len()`.
-const USIZE: Type = Type::Int(IntType { bits: POINTER_BITS, signed: false });
+const USIZE: Type = Type::Int(IntType {
+    bits: POINTER_BITS,
+    signed: false,
+});
 
 impl BodyChecker<'_, '_> {
     // ---------- wywołania ----------
 
-    pub fn check_call(&mut self, callee: &ast::Expr, arguments: &[ast::Argument], expected: Option<&Type>, span: Span) -> Expr {
+    pub fn check_call(
+        &mut self,
+        callee: &ast::Expr,
+        arguments: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
         let ast::ExprKind::Path(path) = &callee.kind else {
             return self.unsupported_expr(callee.span, "calls of computed values (closures)");
         };
@@ -25,23 +37,37 @@ impl BodyChecker<'_, '_> {
             if self.lookup_local(&name.name).is_some() {
                 return self.unsupported_expr(callee.span, "closures and function values");
             }
-            let shadowed = self.analyzer.lookup_in_module(self.module, &name.name).is_some();
+            let shadowed = self
+                .analyzer
+                .lookup_in_module(self.module, &name.name)
+                .is_some();
             if name.name == "print" && !shadowed {
                 return self.check_print(arguments, span);
             }
             if name.name == "some" && !shadowed {
                 return self.check_some(arguments, expected, span);
             }
-            if !shadowed && !self.analyzer.module_by_path.contains_key(&vec![name.name.clone()]) {
+            if !shadowed
+                && !self
+                    .analyzer
+                    .module_by_path
+                    .contains_key(&vec![name.name.clone()])
+            {
                 self.report_unknown_value(name);
                 return error_expr(span);
             }
         }
 
-        let segments: Vec<ast::Ident> = path.segments.iter().map(|segment| segment.ident.clone()).collect();
+        let segments: Vec<ast::Ident> = path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.clone())
+            .collect();
         match self.analyzer.resolve_path(&segments, self.module) {
             Some(Binding::Function(id)) => self.call_function(id, None, arguments, span),
-            Some(Binding::Variant(id, variant)) => self.check_variant(id, variant, Some(arguments), span),
+            Some(Binding::Variant(id, variant)) => {
+                self.check_variant(id, variant, Some(arguments), span)
+            }
             Some(Binding::Struct(_)) => {
                 let error = Diagnostic::error(&E0300, callee.span)
                     .label(format!("`{path}` is a struct, not a function"))
@@ -50,7 +76,8 @@ impl BodyChecker<'_, '_> {
                 error_expr(span)
             }
             Some(_) => {
-                let error = Diagnostic::error(&E0300, callee.span).label(format!("`{path}` is not a function"));
+                let error = Diagnostic::error(&E0300, callee.span)
+                    .label(format!("`{path}` is not a function"));
                 self.analyzer.report(error);
                 error_expr(span)
             }
@@ -59,10 +86,20 @@ impl BodyChecker<'_, '_> {
     }
 
     /// Wywołanie funkcji `id`. `receiver` to wartość przed kropką w `x.metoda(...)` (pierwszy argument).
-    pub fn call_function(&mut self, id: FunctionId, receiver: Option<Expr>, arguments: &[ast::Argument], span: Span) -> Expr {
+    pub fn call_function(
+        &mut self,
+        id: FunctionId,
+        receiver: Option<Expr>,
+        arguments: &[ast::Argument],
+        span: Span,
+    ) -> Expr {
         let function = &self.analyzer.functions[id];
-        let (parameters, name, is_variadic, is_pure) =
-            (function.parameters.clone(), function.name.clone(), function.is_variadic, function.is_pure);
+        let (parameters, name, is_variadic, is_pure) = (
+            function.parameters.clone(),
+            function.name.clone(),
+            function.is_variadic,
+            function.is_pure,
+        );
         let names = self.analyzer.function_info[id].parameter_names.clone();
         let defaults = self.analyzer.function_info[id].defaults.clone();
         let callee_module = self.analyzer.function_info[id].module;
@@ -81,10 +118,12 @@ impl BodyChecker<'_, '_> {
         for argument in arguments {
             match &argument.name {
                 Some(argument_name) => {
-                    let Some(position) = names.iter().position(|name| *name == argument_name.name) else {
+                    let Some(position) = names.iter().position(|name| *name == argument_name.name)
+                    else {
                         let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
-                        let mut error = Diagnostic::error(&E0411, argument_name.span)
-                            .label(format!("`{name}` has no parameter `{}`", argument_name.name));
+                        let mut error = Diagnostic::error(&E0411, argument_name.span).label(
+                            format!("`{name}` has no parameter `{}`", argument_name.name),
+                        );
                         if let Some(similar) = most_similar(&argument_name.name, candidates) {
                             error = error.suggestion("did you mean", similar.to_string());
                         }
@@ -92,25 +131,31 @@ impl BodyChecker<'_, '_> {
                         continue;
                     };
                     if slots[position].is_some() {
-                        let error = Diagnostic::error(&E0411, argument_name.span)
-                            .label(format!("parameter `{}` already has a value", argument_name.name));
+                        let error = Diagnostic::error(&E0411, argument_name.span).label(format!(
+                            "parameter `{}` already has a value",
+                            argument_name.name
+                        ));
                         self.analyzer.report(error);
                         continue;
                     }
-                    slots[position] = Some(self.check_expected(&argument.value, &parameters[position]));
+                    slots[position] =
+                        Some(self.check_expected(&argument.value, &parameters[position]));
                 }
                 None => {
                     while next_position < slots.len() && slots[next_position].is_some() {
                         next_position += 1;
                     }
                     if next_position < slots.len() {
-                        slots[next_position] = Some(self.check_expected(&argument.value, &parameters[next_position]));
+                        slots[next_position] =
+                            Some(self.check_expected(&argument.value, &parameters[next_position]));
                         next_position += 1;
                     } else if is_variadic {
                         extra.push(self.check_variadic_argument(&argument.value));
                     } else {
-                        let error = Diagnostic::error(&E0306, argument.value.span)
-                            .label(format!("`{name}` takes {} argument(s), this one is extra", parameters.len()));
+                        let error = Diagnostic::error(&E0306, argument.value.span).label(format!(
+                            "`{name}` takes {} argument(s), this one is extra",
+                            parameters.len()
+                        ));
                         self.analyzer.report(error);
                     }
                 }
@@ -129,8 +174,10 @@ impl BodyChecker<'_, '_> {
                         values.push(checker.check_expected(default, &parameters[position]));
                     }
                     None => {
-                        let error = Diagnostic::error(&E0306, span)
-                            .label(format!("missing argument for parameter `{}` of `{name}`", names[position]));
+                        let error = Diagnostic::error(&E0306, span).label(format!(
+                            "missing argument for parameter `{}` of `{name}`",
+                            names[position]
+                        ));
                         self.analyzer.report(error);
                         values.push(error_expr(span));
                     }
@@ -142,7 +189,14 @@ impl BodyChecker<'_, '_> {
         values.extend(extra);
 
         let ty = self.analyzer.functions[id].call_type();
-        Expr { kind: ExprKind::Call { function: id, arguments: values }, ty, span }
+        Expr {
+            kind: ExprKind::Call {
+                function: id,
+                arguments: values,
+            },
+            ty,
+            span,
+        }
     }
 
     /// Argument parametru `mut` musi być miejscem, które wolno zmieniać: zmienną `mut`
@@ -155,7 +209,10 @@ impl BodyChecker<'_, '_> {
             }
             let Some(root) = place_root(value) else {
                 let error = Diagnostic::error(&E0412, value.span)
-                    .label(format!("`mut {}` needs a variable, not a temporary value", names[position]))
+                    .label(format!(
+                        "`mut {}` needs a variable, not a temporary value",
+                        names[position]
+                    ))
                     .help("store the value in a `let mut` variable first and pass that variable");
                 self.analyzer.report(error);
                 continue;
@@ -163,7 +220,10 @@ impl BodyChecker<'_, '_> {
             if !self.locals[root].mutable {
                 let name = self.locals[root].name.clone();
                 let error = Diagnostic::error(&E0412, value.span)
-                    .label(format!("`{name}` is not `mut`, so it cannot be passed to `mut {}`", names[position]))
+                    .label(format!(
+                        "`{name}` is not `mut`, so it cannot be passed to `mut {}`",
+                        names[position]
+                    ))
                     .suggestion("declare it as mutable:", format!("let mut {name} : ..."));
                 self.analyzer.report(error);
                 continue;
@@ -173,7 +233,10 @@ impl BodyChecker<'_, '_> {
                     let name = self.locals[root].name.clone();
                     let error = Diagnostic::error(&E0412, other.span)
                         .label(format!("`{name}` is used here too"))
-                        .secondary(value.span, format!("while `mut {}` may change it here", names[position]));
+                        .secondary(
+                            value.span,
+                            format!("while `mut {}` may change it here", names[position]),
+                        );
                     self.analyzer.report(error);
                     break;
                 }
@@ -184,7 +247,10 @@ impl BodyChecker<'_, '_> {
     /// Argument przekazywany przez `...` (np. do `printf`): typ bierze się z samej wartości.
     fn check_variadic_argument(&mut self, value: &ast::Expr) -> Expr {
         let checked = self.check_expr(value, None);
-        let allowed = matches!(checked.ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Str | Type::Error);
+        let allowed = matches!(
+            checked.ty,
+            Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Str | Type::Error
+        );
         if !allowed {
             let name = self.analyzer.type_name(&checked.ty);
             let error = Diagnostic::error(&E0303, checked.span)
@@ -203,7 +269,10 @@ impl BodyChecker<'_, '_> {
             let (caller_name, caller_span) = (caller.name.clone(), caller.span);
             let error = Diagnostic::error(&E0406, span)
                 .label(format!("`{callee}` is not `pure`"))
-                .secondary(caller_span, format!("`{caller_name}` is declared `pure` here"));
+                .secondary(
+                    caller_span,
+                    format!("`{caller_name}` is declared `pure` here"),
+                );
             self.analyzer.report(error);
         }
     }
@@ -216,7 +285,9 @@ impl BodyChecker<'_, '_> {
         if !self.analyzer.options.std_available {
             let error = Diagnostic::error(&E0410, span)
                 .label("`print` needs `std`, which is not available for `.elf`/`.bin`")
-                .help("build a normal executable with `--emit exe`, or return the value from `main`");
+                .help(
+                    "build a normal executable with `--emit exe`, or return the value from `main`",
+                );
             self.analyzer.report(error);
             return error_expr(span);
         }
@@ -247,22 +318,48 @@ impl BodyChecker<'_, '_> {
         };
 
         let io = vec!["std".to_string(), "io".to_string()];
-        let found = self.analyzer.module_by_path.get(&io).and_then(|&module| self.analyzer.modules[module].items.get(function));
+        let found = self
+            .analyzer
+            .module_by_path
+            .get(&io)
+            .and_then(|&module| self.analyzer.modules[module].items.get(function));
         let Some(&Binding::Function(id)) = found else {
-            let error = Diagnostic::error(&E0410, span).label(format!("`std::io::{function}` is missing"));
+            let error =
+                Diagnostic::error(&E0410, span).label(format!("`std::io::{function}` is missing"));
             self.analyzer.report(error);
             return error_expr(span);
         };
 
         let value_span = value.span;
-        let value = if value.ty == wanted { value } else { Expr { kind: ExprKind::Cast(Box::new(value)), ty: wanted, span: value_span } };
-        Expr { kind: ExprKind::Call { function: id, arguments: vec![value] }, ty: Type::Unit, span }
+        let value = if value.ty == wanted {
+            value
+        } else {
+            Expr {
+                kind: ExprKind::Cast(Box::new(value)),
+                ty: wanted,
+                span: value_span,
+            }
+        };
+        Expr {
+            kind: ExprKind::Call {
+                function: id,
+                arguments: vec![value],
+            },
+            ty: Type::Unit,
+            span,
+        }
     }
 
     // ---------- warianty enumów ----------
 
     /// `Shape::Circle(2.0)` albo `Shape::Empty` (`arguments == None` — bez nawiasów).
-    pub fn check_variant(&mut self, id: crate::hir::EnumId, variant: usize, arguments: Option<&[ast::Argument]>, span: Span) -> Expr {
+    pub fn check_variant(
+        &mut self,
+        id: crate::hir::EnumId,
+        variant: usize,
+        arguments: Option<&[ast::Argument]>,
+        span: Span,
+    ) -> Expr {
         let enum_name = self.analyzer.enums[id].name.clone();
         let definition = &self.analyzer.enums[id].variants[variant];
         let (variant_name, field_types) = (definition.name.clone(), definition.fields.clone());
@@ -270,54 +367,97 @@ impl BodyChecker<'_, '_> {
 
         if arguments.len() != field_types.len() {
             let expected = match field_types.len() {
-                0 => format!("`{enum_name}::{variant_name}` holds no values; write it without parentheses"),
+                0 => format!(
+                    "`{enum_name}::{variant_name}` holds no values; write it without parentheses"
+                ),
                 1 => format!("`{enum_name}::{variant_name}` holds 1 value"),
                 count => format!("`{enum_name}::{variant_name}` holds {count} values"),
             };
-            let error = Diagnostic::error(&E0306, span).label(format!("{} given", arguments.len())).note(expected);
+            let error = Diagnostic::error(&E0306, span)
+                .label(format!("{} given", arguments.len()))
+                .note(expected);
             self.analyzer.report(error);
             return error_expr(span);
         }
         let mut fields = Vec::with_capacity(arguments.len());
         for (argument, ty) in arguments.iter().zip(&field_types) {
             if let Some(name) = &argument.name {
-                let error = Diagnostic::error(&E0411, name.span).label("enum variants take values by position");
+                let error = Diagnostic::error(&E0411, name.span)
+                    .label("enum variants take values by position");
                 self.analyzer.report(error);
             }
             fields.push(self.check_expected(&argument.value, ty));
         }
-        Expr { kind: ExprKind::Variant { id, variant, fields }, ty: Type::Enum(id), span }
+        Expr {
+            kind: ExprKind::Variant {
+                id,
+                variant,
+                fields,
+            },
+            ty: Type::Enum(id),
+            span,
+        }
     }
 
     // ---------- metody i pola ----------
 
-    pub fn check_method_call(&mut self, receiver: &ast::Expr, method: &ast::Ident, arguments: &[ast::Argument], span: Span) -> Expr {
+    pub fn check_method_call(
+        &mut self,
+        receiver: &ast::Expr,
+        method: &ast::Ident,
+        arguments: &[ast::Argument],
+        span: Span,
+    ) -> Expr {
         let receiver = self.check_expr(receiver, None);
 
         match &receiver.ty {
-            Type::Str if method.name == "len" && arguments.is_empty() => {
-                Expr { kind: ExprKind::StrLen(Box::new(receiver)), ty: USIZE, span }
-            }
-            Type::Array(_, length) if method.name == "len" && arguments.is_empty() => {
-                Expr { kind: ExprKind::Int(*length as u128), ty: USIZE, span }
-            }
+            Type::Str if method.name == "len" && arguments.is_empty() => Expr {
+                kind: ExprKind::StrLen(Box::new(receiver)),
+                ty: USIZE,
+                span,
+            },
+            Type::Array(_, length) if method.name == "len" && arguments.is_empty() => Expr {
+                kind: ExprKind::Int(*length as u128),
+                ty: USIZE,
+                span,
+            },
             Type::List(element) => {
                 let element = element.as_ref().clone();
                 self.check_list_method(receiver, element, method, arguments, span)
             }
-            ty if method.name == "clone" && arguments.is_empty() && self.analyzer.methods_of(ty).is_none_or(|methods| !methods.contains_key("clone")) => {
+            ty if method.name == "clone"
+                && arguments.is_empty()
+                && self
+                    .analyzer
+                    .methods_of(ty)
+                    .is_none_or(|methods| !methods.contains_key("clone")) =>
+            {
                 let ty = receiver.ty.clone();
-                Expr { kind: ExprKind::Clone(Box::new(receiver)), ty, span }
+                Expr {
+                    kind: ExprKind::Clone(Box::new(receiver)),
+                    ty,
+                    span,
+                }
             }
             Type::Struct(_) | Type::Enum(_) => {
                 let ty = receiver.ty.clone();
-                let found = self.analyzer.methods_of(&ty).and_then(|methods| methods.get(&method.name)).copied();
+                let found = self
+                    .analyzer
+                    .methods_of(&ty)
+                    .and_then(|methods| methods.get(&method.name))
+                    .copied();
                 let Some(function) = found else {
                     let type_name = self.analyzer.type_name(&ty);
-                    let methods: Vec<String> = self.analyzer.methods_of(&ty).map(|methods| methods.keys().cloned().collect()).unwrap_or_default();
+                    let methods: Vec<String> = self
+                        .analyzer
+                        .methods_of(&ty)
+                        .map(|methods| methods.keys().cloned().collect())
+                        .unwrap_or_default();
                     let mut error = Diagnostic::error(&E0308, method.span)
                         .label(format!("`{type_name}` has no method `{}`", method.name));
-                    if let Some(similar) = most_similar(&method.name, methods.iter().map(String::as_str).collect()) {
+                    if let Some(similar) =
+                        most_similar(&method.name, methods.iter().map(String::as_str).collect())
+                    {
                         error = error.suggestion("did you mean", similar.to_string());
                     }
                     self.analyzer.report(error);
@@ -327,7 +467,10 @@ impl BodyChecker<'_, '_> {
                     let type_name = self.analyzer.type_name(&ty);
                     let error = Diagnostic::error(&E0308, method.span)
                         .label(format!("`{}` does not take `self`", method.name))
-                        .suggestion("call it on the type:", format!("{type_name}::{}(...)", method.name));
+                        .suggestion(
+                            "call it on the type:",
+                            format!("{type_name}::{}(...)", method.name),
+                        );
                     self.analyzer.report(error);
                     return error_expr(span);
                 }
@@ -336,7 +479,8 @@ impl BodyChecker<'_, '_> {
             Type::Error => error_expr(span),
             other => {
                 let name = self.analyzer.type_name(other);
-                let error = Diagnostic::error(&E0308, method.span).label(format!("`{name}` has no method `{}`", method.name));
+                let error = Diagnostic::error(&E0308, method.span)
+                    .label(format!("`{name}` has no method `{}`", method.name));
                 self.analyzer.report(error);
                 error_expr(span)
             }
@@ -344,7 +488,14 @@ impl BodyChecker<'_, '_> {
     }
 
     /// Metody listy `[T]`: `len()`, `push(x)`, `pop()`, `clone()`.
-    fn check_list_method(&mut self, list: Expr, element: Type, method: &ast::Ident, arguments: &[ast::Argument], span: Span) -> Expr {
+    fn check_list_method(
+        &mut self,
+        list: Expr,
+        element: Type,
+        method: &ast::Ident,
+        arguments: &[ast::Argument],
+        span: Span,
+    ) -> Expr {
         let expected_arguments = if method.name == "push" { 1 } else { 0 };
         let known = matches!(method.name.as_str(), "len" | "push" | "pop" | "clone");
         if !known {
@@ -355,24 +506,46 @@ impl BodyChecker<'_, '_> {
             return error_expr(span);
         }
         if arguments.len() != expected_arguments {
-            let error = Diagnostic::error(&E0306, span)
-                .label(format!("`{}` takes {expected_arguments} argument(s), found {}", method.name, arguments.len()));
+            let error = Diagnostic::error(&E0306, span).label(format!(
+                "`{}` takes {expected_arguments} argument(s), found {}",
+                method.name,
+                arguments.len()
+            ));
             self.analyzer.report(error);
             return error_expr(span);
         }
 
         let list_type = list.ty.clone();
         match method.name.as_str() {
-            "len" => Expr { kind: ExprKind::ListLen(Box::new(list)), ty: USIZE, span },
-            "clone" => Expr { kind: ExprKind::Clone(Box::new(list)), ty: list_type, span },
+            "len" => Expr {
+                kind: ExprKind::ListLen(Box::new(list)),
+                ty: USIZE,
+                span,
+            },
+            "clone" => Expr {
+                kind: ExprKind::Clone(Box::new(list)),
+                ty: list_type,
+                span,
+            },
             "push" => {
                 self.require_mutable_place(&list, "push");
                 let value = self.check_expected(&arguments[0].value, &element);
-                Expr { kind: ExprKind::ListPush { list: Box::new(list), value: Box::new(value) }, ty: Type::Unit, span }
+                Expr {
+                    kind: ExprKind::ListPush {
+                        list: Box::new(list),
+                        value: Box::new(value),
+                    },
+                    ty: Type::Unit,
+                    span,
+                }
             }
             _ => {
                 self.require_mutable_place(&list, "pop");
-                Expr { kind: ExprKind::ListPop(Box::new(list)), ty: Type::Optional(Box::new(element)), span }
+                Expr {
+                    kind: ExprKind::ListPop(Box::new(list)),
+                    ty: Type::Optional(Box::new(element)),
+                    span,
+                }
             }
         }
     }
@@ -384,7 +557,9 @@ impl BodyChecker<'_, '_> {
         }
         let Some(root) = place_root(value) else {
             let error = Diagnostic::error(&E0412, value.span)
-                .label(format!("`{method}` changes the list, but this is a temporary value"))
+                .label(format!(
+                    "`{method}` changes the list, but this is a temporary value"
+                ))
                 .help("store the list in a `let mut` variable first");
             self.analyzer.report(error);
             return;
@@ -402,13 +577,21 @@ impl BodyChecker<'_, '_> {
         let object = self.check_expr(object, None);
         match &object.ty {
             Type::Struct(id) => match self.field_index(*id, field) {
-                Some((index, ty)) => Expr { kind: ExprKind::Field { object: Box::new(object), index }, ty, span },
+                Some((index, ty)) => Expr {
+                    kind: ExprKind::Field {
+                        object: Box::new(object),
+                        index,
+                    },
+                    ty,
+                    span,
+                },
                 None => error_expr(span),
             },
             Type::Error => error_expr(span),
             other => {
                 let name = self.analyzer.type_name(other);
-                let error = Diagnostic::error(&E0307, field.span).label(format!("`{name}` has no fields"));
+                let error =
+                    Diagnostic::error(&E0307, field.span).label(format!("`{name}` has no fields"));
                 self.analyzer.report(error);
                 error_expr(span)
             }
@@ -418,11 +601,17 @@ impl BodyChecker<'_, '_> {
     /// Indeks i typ pola; zgłasza błąd, gdy pola nie ma albo jest prywatne.
     pub fn field_index(&mut self, id: usize, field: &ast::Ident) -> Option<(usize, Type)> {
         let fields = &self.analyzer.structs[id].fields;
-        let Some(index) = fields.iter().position(|candidate| candidate.name == field.name) else {
+        let Some(index) = fields
+            .iter()
+            .position(|candidate| candidate.name == field.name)
+        else {
             let struct_name = self.analyzer.structs[id].name.clone();
             let names: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
-            let mut error = Diagnostic::error(&E0307, field.span).label(format!("`{struct_name}` has no field `{}`", field.name));
-            if let Some(similar) = most_similar(&field.name, names.iter().map(String::as_str).collect()) {
+            let mut error = Diagnostic::error(&E0307, field.span)
+                .label(format!("`{struct_name}` has no field `{}`", field.name));
+            if let Some(similar) =
+                most_similar(&field.name, names.iter().map(String::as_str).collect())
+            {
                 error = error.suggestion("did you mean", similar.to_string());
             }
             error = error.note(format!("available fields: {}", names.join(", ")));
@@ -431,11 +620,18 @@ impl BodyChecker<'_, '_> {
         };
 
         let info = &self.analyzer.struct_info[id];
-        let is_public = info.ast.fields.get(index).is_some_and(|f| f.visibility == ast::Visibility::Public);
+        let is_public = info
+            .ast
+            .fields
+            .get(index)
+            .is_some_and(|f| f.visibility == ast::Visibility::Public);
         if info.module != self.module && !is_public {
             let struct_name = self.analyzer.structs[id].name.clone();
             let error = Diagnostic::error(&E0205, field.span)
-                .label(format!("field `{}` of `{struct_name}` is private", field.name))
+                .label(format!(
+                    "field `{}` of `{struct_name}` is private",
+                    field.name
+                ))
                 .help("mark the field `public` in the struct definition");
             self.analyzer.report(error);
         }
@@ -444,32 +640,51 @@ impl BodyChecker<'_, '_> {
 
     // ---------- struktury ----------
 
-    pub fn check_struct_literal(&mut self, path: &ast::Path, fields: &[ast::FieldInit], base: Option<&ast::Expr>, span: Span) -> Expr {
-        let id = if path.as_single_name().is_some_and(|name| name.name == "Self") {
+    pub fn check_struct_literal(
+        &mut self,
+        path: &ast::Path,
+        fields: &[ast::FieldInit],
+        base: Option<&ast::Expr>,
+        span: Span,
+    ) -> Expr {
+        let id = if path
+            .as_single_name()
+            .is_some_and(|name| name.name == "Self")
+        {
             match &self.self_type {
                 Some(Type::Struct(id)) => Some(*id),
                 _ => None,
             }
         } else {
-            let segments: Vec<ast::Ident> = path.segments.iter().map(|segment| segment.ident.clone()).collect();
+            let segments: Vec<ast::Ident> = path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.clone())
+                .collect();
             match self.analyzer.resolve_path(&segments, self.module) {
                 Some(Binding::Struct(id)) => Some(id),
                 Some(_) => {
-                    let error = Diagnostic::error(&E0300, path.span).label(format!("`{path}` is not a struct"));
+                    let error = Diagnostic::error(&E0300, path.span)
+                        .label(format!("`{path}` is not a struct"));
                     self.analyzer.report(error);
                     None
                 }
                 None => None,
             }
         };
-        let Some(id) = id else { return error_expr(span) };
+        let Some(id) = id else {
+            return error_expr(span);
+        };
 
         let field_count = self.analyzer.structs[id].fields.len();
         let mut values: Vec<Option<Expr>> = vec![None; field_count];
         for field in fields {
-            let Some((index, ty)) = self.field_index(id, &field.name) else { continue };
+            let Some((index, ty)) = self.field_index(id, &field.name) else {
+                continue;
+            };
             if values[index].is_some() {
-                let error = Diagnostic::error(&E0204, field.name.span).label(format!("field `{}` is given twice", field.name.name));
+                let error = Diagnostic::error(&E0204, field.name.span)
+                    .label(format!("field `{}` is given twice", field.name.name));
                 self.analyzer.report(error);
                 continue;
             }
@@ -479,7 +694,10 @@ impl BodyChecker<'_, '_> {
                     // Skrót `Point { x }` znaczy `Point { x: x }`.
                     let as_path = ast::Expr {
                         kind: ast::ExprKind::Path(ast::Path {
-                            segments: vec![ast::PathSegment { ident: field.name.clone(), generics: Vec::new() }],
+                            segments: vec![ast::PathSegment {
+                                ident: field.name.clone(),
+                                generics: Vec::new(),
+                            }],
                             span: field.name.span,
                         }),
                         span: field.name.span,
@@ -496,28 +714,55 @@ impl BodyChecker<'_, '_> {
         if let Some(base) = base {
             let base = self.check_expected(base, &struct_type);
             // Pola bazy są przenoszone do nowej struktury po kolei, więc sama baza nie jest zwalniana.
-            let temporary = self.declare_with_ownership("_base", struct_type.clone(), false, Ownership::Temporary);
-            let base_value = Expr { kind: ExprKind::Local(temporary), ty: struct_type.clone(), span };
-            let field_types: Vec<Type> = self.analyzer.structs[id].fields.iter().map(|f| f.ty.clone()).collect();
+            let temporary = self.declare_with_ownership(
+                "_base",
+                struct_type.clone(),
+                false,
+                Ownership::Temporary,
+            );
+            let base_value = Expr {
+                kind: ExprKind::Local(temporary),
+                ty: struct_type.clone(),
+                span,
+            };
+            let field_types: Vec<Type> = self.analyzer.structs[id]
+                .fields
+                .iter()
+                .map(|f| f.ty.clone())
+                .collect();
             let fields: Vec<Expr> = values
                 .into_iter()
                 .enumerate()
                 .map(|(index, value)| {
                     value.unwrap_or_else(|| Expr {
-                        kind: ExprKind::Field { object: Box::new(base_value.clone()), index },
+                        kind: ExprKind::Field {
+                            object: Box::new(base_value.clone()),
+                            index,
+                        },
                         ty: field_types[index].clone(),
                         span,
                     })
                 })
                 .collect();
-            let literal = Expr { kind: ExprKind::Struct { id, fields }, ty: struct_type.clone(), span };
+            let literal = Expr {
+                kind: ExprKind::Struct { id, fields },
+                ty: struct_type.clone(),
+                span,
+            };
             let block = Block {
-                statements: vec![Stmt::Let { local: temporary, value: base }],
+                statements: vec![Stmt::Let {
+                    local: temporary,
+                    value: base,
+                }],
                 tail: Some(Box::new(literal)),
                 ty: struct_type.clone(),
                 drops: Vec::new(),
             };
-            return Expr { kind: ExprKind::Block(block), ty: struct_type, span };
+            return Expr {
+                kind: ExprKind::Block(block),
+                ty: struct_type,
+                span,
+            };
         }
 
         let missing: Vec<String> = values
@@ -534,17 +779,36 @@ impl BodyChecker<'_, '_> {
             return error_expr(span);
         }
 
-        let fields = values.into_iter().map(|value| value.expect("sprawdzone powyżej")).collect();
-        Expr { kind: ExprKind::Struct { id, fields }, ty: struct_type, span }
+        let fields = values
+            .into_iter()
+            .map(|value| value.expect("sprawdzone powyżej"))
+            .collect();
+        Expr {
+            kind: ExprKind::Struct { id, fields },
+            ty: struct_type,
+            span,
+        }
     }
 
     // ---------- tablice ----------
 
-    pub fn check_array(&mut self, elements: &[ast::Expr], expected: Option<&Type>, span: Span) -> Expr {
+    pub fn check_array(
+        &mut self,
+        elements: &[ast::Expr],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
         // Gdy otoczenie oczekuje listy (`let l : [i32] = [1, 2]`), te same nawiasy tworzą listę.
         if let Some(Type::List(element)) = expected {
-            let values = elements.iter().map(|value| self.check_expected(value, element)).collect();
-            return Expr { kind: ExprKind::List(values), ty: Type::List(element.clone()), span };
+            let values = elements
+                .iter()
+                .map(|value| self.check_expected(value, element))
+                .collect();
+            return Expr {
+                kind: ExprKind::List(values),
+                ty: Type::List(element.clone()),
+                span,
+            };
         }
         let mut element_type = match expected {
             Some(Type::Array(element, _)) => Some(element.as_ref().clone()),
@@ -563,15 +827,27 @@ impl BodyChecker<'_, '_> {
             values.push(value);
         }
         let Some(element_type) = element_type else {
-            let error = Diagnostic::error(&E0300, span).label("the type of an empty array is unknown").help("write the type: `let a : [i32; 0] = [];`");
+            let error = Diagnostic::error(&E0300, span)
+                .label("the type of an empty array is unknown")
+                .help("write the type: `let a : [i32; 0] = [];`");
             self.analyzer.report(error);
             return error_expr(span);
         };
         let ty = Type::Array(Box::new(element_type), values.len() as u64);
-        Expr { kind: ExprKind::Array(values), ty, span }
+        Expr {
+            kind: ExprKind::Array(values),
+            ty,
+            span,
+        }
     }
 
-    pub fn check_array_repeat(&mut self, value: &ast::Expr, count: &ast::Expr, expected: Option<&Type>, span: Span) -> Expr {
+    pub fn check_array_repeat(
+        &mut self,
+        value: &ast::Expr,
+        count: &ast::Expr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
         let ast::ExprKind::Int(count) = count.kind else {
             return self.unsupported_expr(count.span, "array lengths other than integer literals");
         };
@@ -580,33 +856,64 @@ impl BodyChecker<'_, '_> {
             _ => self.check_expr(value, None),
         };
         let ty = Type::Array(Box::new(value.ty.clone()), count as u64);
-        Expr { kind: ExprKind::ArrayRepeat { value: Box::new(value), count: count as u64 }, ty, span }
+        Expr {
+            kind: ExprKind::ArrayRepeat {
+                value: Box::new(value),
+                count: count as u64,
+            },
+            ty,
+            span,
+        }
     }
 
     pub fn check_index(&mut self, object: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
         let array = self.check_expr(object, None);
-        if let ast::ExprKind::Range { start, end, inclusive } = &index.kind {
+        if let ast::ExprKind::Range {
+            start,
+            end,
+            inclusive,
+        } = &index.kind
+        {
             return self.check_slice(array, Some(start), Some(end), *inclusive, index.span, span);
         }
         let index = self.check_expr(index, Some(&USIZE));
         if !index.ty.is_integer() && index.ty != Type::Error {
             let name = self.analyzer.type_name(&index.ty);
-            let error = Diagnostic::error(&E0300, index.span).label(format!("expected an integer index, found `{name}`"));
+            let error = Diagnostic::error(&E0300, index.span)
+                .label(format!("expected an integer index, found `{name}`"));
             self.analyzer.report(error);
         }
         match &array.ty {
             Type::Array(element, _) | Type::List(element) => {
                 let ty = element.as_ref().clone();
-                Expr { kind: ExprKind::Index { array: Box::new(array), index: Box::new(index) }, ty, span }
+                Expr {
+                    kind: ExprKind::Index {
+                        array: Box::new(array),
+                        index: Box::new(index),
+                    },
+                    ty,
+                    span,
+                }
             }
             Type::Str => {
-                let kind = ExprKind::StrByte { text: Box::new(array), index: Box::new(index) };
-                Expr { kind, ty: Type::Int(IntType { bits: 8, signed: false }), span }
+                let kind = ExprKind::StrByte {
+                    text: Box::new(array),
+                    index: Box::new(index),
+                };
+                Expr {
+                    kind,
+                    ty: Type::Int(IntType {
+                        bits: 8,
+                        signed: false,
+                    }),
+                    span,
+                }
             }
             Type::Error => error_expr(span),
             other => {
                 let name = self.analyzer.type_name(other);
-                let error = Diagnostic::error(&E0303, array.span).label(format!("`{name}` cannot be indexed"));
+                let error = Diagnostic::error(&E0303, array.span)
+                    .label(format!("`{name}` cannot be indexed"));
                 self.analyzer.report(error);
                 error_expr(span)
             }
@@ -614,25 +921,52 @@ impl BodyChecker<'_, '_> {
     }
 
     /// `napis[start..end]`, `napis[start..]`, `napis[..end]`.
-    fn check_slice(&mut self, text: Expr, start: Option<&ast::Expr>, end: Option<&ast::Expr>, inclusive: bool, range_span: Span, span: Span) -> Expr {
+    fn check_slice(
+        &mut self,
+        text: Expr,
+        start: Option<&ast::Expr>,
+        end: Option<&ast::Expr>,
+        inclusive: bool,
+        range_span: Span,
+        span: Span,
+    ) -> Expr {
         if text.ty != Type::Str {
             if text.ty != Type::Error {
                 let name = self.analyzer.type_name(&text.ty);
-                let error = Diagnostic::error(&E0409, range_span).label(format!("slices of `{name}` are not supported yet; only `str` can be sliced"));
+                let error = Diagnostic::error(&E0409, range_span).label(format!(
+                    "slices of `{name}` are not supported yet; only `str` can be sliced"
+                ));
                 self.analyzer.report(error);
             }
             return error_expr(span);
         }
         let start = match start {
             Some(start) => self.check_expected(start, &USIZE),
-            None => Expr { kind: ExprKind::Int(0), ty: USIZE, span: range_span },
+            None => Expr {
+                kind: ExprKind::Int(0),
+                ty: USIZE,
+                span: range_span,
+            },
         };
         let end = match end {
             Some(end) => self.check_expected(end, &USIZE),
-            None => Expr { kind: ExprKind::StrLen(Box::new(text.clone())), ty: USIZE, span: range_span },
+            None => Expr {
+                kind: ExprKind::StrLen(Box::new(text.clone())),
+                ty: USIZE,
+                span: range_span,
+            },
         };
-        let kind = ExprKind::StrSlice { text: Box::new(text), start: Box::new(start), end: Box::new(end), inclusive };
-        Expr { kind, ty: Type::Str, span }
+        let kind = ExprKind::StrSlice {
+            text: Box::new(text),
+            start: Box::new(start),
+            end: Box::new(end),
+            inclusive,
+        };
+        Expr {
+            kind,
+            ty: Type::Str,
+            span,
+        }
     }
 }
 

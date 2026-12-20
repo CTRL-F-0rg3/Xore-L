@@ -25,7 +25,9 @@ use xore_sema::types::Type;
 
 use crate::llvm::{self, Llvm, Value};
 use crate::module::{ModuleGen, Runtime};
-use crate::types::{FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, OPTIONAL_PRESENT, OPTIONAL_VALUE};
+use crate::types::{
+    FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, OPTIONAL_PRESENT, OPTIONAL_VALUE,
+};
 
 pub struct FunctionGen<'m, 'p> {
     pub module: &'m mut ModuleGen<'p>,
@@ -64,14 +66,21 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     pub fn generate(module: &'m mut ModuleGen<'p>, id: FunctionId) {
         let program = module.program;
         let function = &program.functions[id];
-        let body = function.body.as_ref().expect("generujemy tylko funkcje z ciałem");
+        let body = function
+            .body
+            .as_ref()
+            .expect("generujemy tylko funkcje z ciałem");
         let value = module.function_value(id);
 
         let llvm = &module.llvm;
         let entry = llvm.append_block(value, "entry");
         llvm.position_at_end(entry);
 
-        let locals = body.locals.iter().map(|local| llvm.alloca(module.types.value(llvm, &local.ty), &local.name)).collect();
+        let locals = body
+            .locals
+            .iter()
+            .map(|local| llvm.alloca(module.types.value(llvm, &local.ty), &local.name))
+            .collect();
         let success_value = llvm.alloca(module.types.value(llvm, &function.returns), "result");
         let return_type = module.types.return_type(llvm, function);
         let result = (!llvm.is_void(return_type)).then(|| llvm.alloca(return_type, "return"));
@@ -83,7 +92,8 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
             .locals
             .iter()
             .map(|local| {
-                let needs_flag = local.ownership == Ownership::Owned && local.ty.is_owned(&program.structs, &program.enums);
+                let needs_flag = local.ownership == Ownership::Owned
+                    && local.ty.is_owned(&program.structs, &program.enums);
                 needs_flag.then(|| {
                     let flag = llvm.alloca(llvm.bool_type(), &format!("{}.alive", local.name));
                     llvm.store(llvm.const_bool(false), flag);
@@ -203,7 +213,11 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     /// `fail e` i `?`: funkcja kończy się błędem (bez sprawdzania `ensures`).
     pub fn return_error(&mut self, error: Value) {
         let returns = &self.function.returns;
-        let error_type = self.function.error.as_ref().expect("`fail` tylko w funkcjach z błędem");
+        let error_type = self
+            .function
+            .error
+            .as_ref()
+            .expect("`fail` tylko w funkcjach z błędem");
         let ty = self.module.types.fallible(self.llvm(), returns, error_type);
         let llvm = self.llvm();
         let mut result = llvm.poison(ty);
@@ -217,7 +231,10 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
 
     /// `{ false, value, poison }` — poprawny wynik funkcji z błędem.
     fn fallible_value(&self, value: Value, error: &Type) -> Value {
-        let ty = self.module.types.fallible(self.llvm(), &self.function.returns, error);
+        let ty = self
+            .module
+            .types
+            .fallible(self.llvm(), &self.function.returns, error);
         let llvm = self.llvm();
         let result = llvm.insert_value(llvm.poison(ty), llvm.const_bool(false), FALLIBLE_IS_ERROR);
         llvm.insert_value(result, value, FALLIBLE_VALUE)
@@ -232,7 +249,8 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     /// Zmienna tymczasowa w bloku `entry` (tam LLVM najlepiej optymalizuje `alloca`).
     pub fn temporary(&self, ty: llvm::Type, name: &str) -> Value {
         let current = self.llvm().current_block();
-        self.llvm().position_at_start(self.llvm().entry_block(self.value));
+        self.llvm()
+            .position_at_start(self.llvm().entry_block(self.value));
         let slot = self.llvm().alloca(ty, name);
         self.llvm().position_at_end(current);
         slot
@@ -273,9 +291,11 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     pub fn owned_temporary(&mut self, ty: &Type) -> Value {
         let llvm_type = self.ty(ty);
         let current = self.llvm().current_block();
-        self.llvm().position_at_start(self.llvm().entry_block(self.value));
+        self.llvm()
+            .position_at_start(self.llvm().entry_block(self.value));
         let slot = self.llvm().alloca(llvm_type, "temporary");
-        self.llvm().zero_memory(slot, self.llvm().size_of(llvm_type));
+        self.llvm()
+            .zero_memory(slot, self.llvm().size_of(llvm_type));
         self.llvm().position_at_end(current);
         self.temporaries.push((slot, ty.clone()));
         slot
@@ -314,18 +334,25 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     /// Zwalnia zmienne bloków od `depth` w górę (od najbardziej wewnętrznego), które mają wartość.
     /// Same bloki zostają otwarte — używane przed skokiem (`return`, `break`...) i na końcu bloku.
     pub fn drop_scopes_from(&mut self, depth: usize) {
-        let locals: Vec<LocalId> = self.scopes[depth..].iter().rev().flat_map(|scope| scope.iter().rev().copied()).collect();
+        let locals: Vec<LocalId> = self.scopes[depth..]
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev().copied())
+            .collect();
         for local in locals {
             self.drop_local(local);
         }
     }
 
     fn drop_local(&mut self, local: LocalId) {
-        let Some(flag) = self.drop_flags[local] else { return };
+        let Some(flag) = self.drop_flags[local] else {
+            return;
+        };
         let alive = self.llvm().load(self.llvm().bool_type(), flag);
         let drop_block = self.new_block("drop");
         let after_block = self.new_block("drop.end");
-        self.llvm().conditional_branch(alive, drop_block, after_block);
+        self.llvm()
+            .conditional_branch(alive, drop_block, after_block);
         self.llvm().position_at_end(drop_block);
         let ty = self.body.locals[local].ty.clone();
         let pointer = self.locals[local];
@@ -358,7 +385,11 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
                 self.store_expr(value, self.locals[*local])?;
                 self.set_alive(*local, true);
             }
-            Stmt::LetElse { local, value, otherwise } => {
+            Stmt::LetElse {
+                local,
+                value,
+                otherwise,
+            } => {
                 let result = self.expr(value)?;
                 // `T ! E`: błąd, gdy flaga jest ustawiona; `T?`: brak wartości, gdy flaga jest pusta.
                 let (is_error, value_index) = match &value.ty {
@@ -366,11 +397,15 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
                         let present = self.llvm().extract_value(result, OPTIONAL_PRESENT);
                         (self.llvm().not(present), OPTIONAL_VALUE)
                     }
-                    _ => (self.llvm().extract_value(result, FALLIBLE_IS_ERROR), FALLIBLE_VALUE),
+                    _ => (
+                        self.llvm().extract_value(result, FALLIBLE_IS_ERROR),
+                        FALLIBLE_VALUE,
+                    ),
                 };
                 let error_block = self.new_block("where.else");
                 let ok_block = self.new_block("where.ok");
-                self.llvm().conditional_branch(is_error, error_block, ok_block);
+                self.llvm()
+                    .conditional_branch(is_error, error_block, ok_block);
 
                 // `else` musi wyjść z funkcji (sprawdza to analiza), więc nie wraca do `ok`.
                 self.llvm().position_at_end(error_block);
@@ -400,7 +435,8 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
     pub fn assert(&mut self, condition: Value, message: &str) {
         let ok_block = self.new_block("assert.ok");
         let fail_block = self.new_block("assert.fail");
-        self.llvm().conditional_branch(condition, ok_block, fail_block);
+        self.llvm()
+            .conditional_branch(condition, ok_block, fail_block);
         self.llvm().position_at_end(fail_block);
         self.panic(message);
         self.llvm().position_at_end(ok_block);
@@ -408,12 +444,20 @@ impl<'m, 'p> FunctionGen<'m, 'p> {
 
     /// Błąd w czasie działania: `std::rt::panic` albo, bez systemu, zatrzymanie procesora.
     pub fn panic(&mut self, message: &str) {
-        let panic = self.module.program.lang.panic.filter(|_| self.module.runtime == Runtime::Hosted);
+        let panic = self
+            .module
+            .program
+            .lang
+            .panic
+            .filter(|_| self.module.runtime == Runtime::Hosted);
         match panic {
             Some(panic) => {
                 let text = self.module.string(message);
                 let function = self.module.function_value(panic);
-                let ty = self.module.types.function(self.llvm(), &self.module.program.functions[panic]);
+                let ty = self
+                    .module
+                    .types
+                    .function(self.llvm(), &self.module.program.functions[panic]);
                 self.llvm().call(ty, function, &[text]);
             }
             None => {

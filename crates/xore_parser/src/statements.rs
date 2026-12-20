@@ -34,7 +34,11 @@ impl Parser {
         }
 
         self.expect_closing(&TokenKind::RBrace, open)?;
-        Ok(Block { statements, tail, span: self.span_since(open) })
+        Ok(Block {
+            statements,
+            tail,
+            span: self.span_since(open),
+        })
     }
 
     /// Jedna instrukcja. Na poziomie pliku (`top_level`) nie ma wartości bloku,
@@ -45,35 +49,58 @@ impl Parser {
         match self.kind() {
             TokenKind::Keyword(Keyword::Let) => {
                 let binding = self.parse_let()?;
-                return Ok(Parsed::Statement(Stmt { kind: StmtKind::Let(binding), span: self.span_since(start) }));
+                return Ok(Parsed::Statement(Stmt {
+                    kind: StmtKind::Let(binding),
+                    span: self.span_since(start),
+                }));
             }
             TokenKind::Keyword(Keyword::Const) => {
                 let constant = self.parse_const()?;
-                return Ok(Parsed::Statement(Stmt { kind: StmtKind::Const(constant), span: self.span_since(start) }));
+                return Ok(Parsed::Statement(Stmt {
+                    kind: StmtKind::Const(constant),
+                    span: self.span_since(start),
+                }));
             }
             _ => {}
         }
 
-        let expr = if self.at_block_like_start() { self.parse_block_like_statement()? } else { self.parse_expr()? };
+        let expr = if self.at_block_like_start() {
+            self.parse_block_like_statement()?
+        } else {
+            self.parse_expr()?
+        };
 
         // Przypisanie: `x = 1;`, `counter += 1;`
         if let Some(op) = assign_operator(self.kind()) {
             self.bump();
             let value = self.parse_expr()?;
             self.expect_semicolon()?;
-            let kind = StmtKind::Assign { target: expr, op, value };
-            return Ok(Parsed::Statement(Stmt { kind, span: self.span_since(start) }));
+            let kind = StmtKind::Assign {
+                target: expr,
+                op,
+                value,
+            };
+            return Ok(Parsed::Statement(Stmt {
+                kind,
+                span: self.span_since(start),
+            }));
         }
 
         if self.eat(&TokenKind::Semicolon) {
-            return Ok(Parsed::Statement(Stmt { kind: StmtKind::Expr(expr), span: self.span_since(start) }));
+            return Ok(Parsed::Statement(Stmt {
+                kind: StmtKind::Expr(expr),
+                span: self.span_since(start),
+            }));
         }
         if !top_level && self.at(&TokenKind::RBrace) {
             return Ok(Parsed::Tail(expr));
         }
         // `if`, `match`, `for`, `while` i bloki nie potrzebują `;` po sobie.
         if is_block_like(&expr) {
-            return Ok(Parsed::Statement(Stmt { span: expr.span, kind: StmtKind::Expr(expr) }));
+            return Ok(Parsed::Statement(Stmt {
+                span: expr.span,
+                kind: StmtKind::Expr(expr),
+            }));
         }
 
         self.expect_semicolon()?;
@@ -85,18 +112,31 @@ impl Parser {
         self.expect_keyword(Keyword::Let)?;
         let mutable = self.eat_keyword(Keyword::Mut);
         let pattern = self.parse_single_pattern()?;
-        let ty = if self.eat(&TokenKind::Colon) { Some(self.parse_type()?) } else { None };
+        let ty = if self.eat(&TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         self.expect(&TokenKind::Eq)?;
         let value = self.parse_expr()?;
         self.expect_semicolon()?;
-        Ok(Let { mutable, pattern, ty, value })
+        Ok(Let {
+            mutable,
+            pattern,
+            ty,
+            value,
+        })
     }
 
     /// `const NAZWA [: Typ] = wartość;`
     pub(crate) fn parse_const(&mut self) -> ParseResult<Const> {
         self.expect_keyword(Keyword::Const)?;
         let name = self.expect_ident("a constant name")?;
-        let ty = if self.eat(&TokenKind::Colon) { Some(self.parse_type()?) } else { None };
+        let ty = if self.eat(&TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         self.expect(&TokenKind::Eq)?;
         let value = self.parse_expr()?;
         self.expect_semicolon()?;
@@ -106,7 +146,8 @@ impl Parser {
     fn at_block_like_start(&self) -> bool {
         matches!(
             self.kind(),
-            TokenKind::LBrace | TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For | Keyword::While)
+            TokenKind::LBrace
+                | TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For | Keyword::While)
         )
     }
 
@@ -122,7 +163,10 @@ impl Parser {
     fn parse_block_like_statement(&mut self) -> ParseResult<Expr> {
         let expr = if self.at(&TokenKind::LBrace) {
             let block = self.parse_block()?;
-            Expr { span: block.span, kind: ExprKind::Block(block) }
+            Expr {
+                span: block.span,
+                kind: ExprKind::Block(block),
+            }
         } else {
             self.parse_control_flow()?
         };
@@ -149,7 +193,11 @@ impl Parser {
 fn is_block_like(expr: &Expr) -> bool {
     matches!(
         expr.kind,
-        ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::For { .. } | ExprKind::While { .. }
+        ExprKind::Block(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::For { .. }
+            | ExprKind::While { .. }
     )
 }
 

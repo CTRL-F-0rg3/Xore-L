@@ -46,13 +46,27 @@ pub struct Help {
 impl Diagnostic {
     /// Nowy błąd o kodzie `code` w miejscu `span`.
     pub fn error(code: &'static ErrorCode, span: Span) -> Self {
-        let primary = Label { span, message: String::new(), primary: true };
-        Diagnostic { code, labels: vec![primary], notes: Vec::new(), helps: Vec::new() }
+        let primary = Label {
+            span,
+            message: String::new(),
+            primary: true,
+        };
+        Diagnostic {
+            code,
+            labels: vec![primary],
+            notes: Vec::new(),
+            helps: Vec::new(),
+        }
     }
 
     /// Błąd niezwiązany z miejscem w kodzie (np. linkowanie). Wyświetla się bez fragmentu kodu.
     pub fn global(code: &'static ErrorCode) -> Self {
-        Diagnostic { code, labels: Vec::new(), notes: Vec::new(), helps: Vec::new() }
+        Diagnostic {
+            code,
+            labels: Vec::new(),
+            notes: Vec::new(),
+            helps: Vec::new(),
+        }
     }
 
     /// Opis przy głównym podkreśleniu, np. "expected `u8`, found `str`".
@@ -63,7 +77,11 @@ impl Diagnostic {
 
     /// Dodatkowe podkreślenie innego miejsca, np. "to close this `(`".
     pub fn secondary(mut self, span: Span, message: impl Into<String>) -> Self {
-        self.labels.push(Label { span, message: message.into(), primary: false });
+        self.labels.push(Label {
+            span,
+            message: message.into(),
+            primary: false,
+        });
         self
     }
 
@@ -73,13 +91,19 @@ impl Diagnostic {
     }
 
     pub fn help(mut self, message: impl Into<String>) -> Self {
-        self.helps.push(Help { message: message.into(), code: None });
+        self.helps.push(Help {
+            message: message.into(),
+            code: None,
+        });
         self
     }
 
     /// Podpowiedź z kodem, który wyświetli się na zielono, np. `"3".parse<u8>()?`.
     pub fn suggestion(mut self, message: impl Into<String>, code: impl Into<String>) -> Self {
-        self.helps.push(Help { message: message.into(), code: Some(code.into()) });
+        self.helps.push(Help {
+            message: message.into(),
+            code: Some(code.into()),
+        });
         self
     }
 

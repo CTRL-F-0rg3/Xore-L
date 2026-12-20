@@ -38,7 +38,13 @@ pub(crate) struct Lexer<'a> {
 
 impl<'a> Lexer<'a> {
     fn new(file: FileId, text: &'a str, offset: usize) -> Self {
-        Lexer { file, offset, cursor: Cursor::new(text), tokens: Vec::new(), errors: Vec::new() }
+        Lexer {
+            file,
+            offset,
+            cursor: Cursor::new(text),
+            tokens: Vec::new(),
+            errors: Vec::new(),
+        }
     }
 
     fn run(mut self) -> LexOutput {
@@ -56,9 +62,15 @@ impl<'a> Lexer<'a> {
 
         let end = self.cursor.pos();
         let end = end + self.offset;
-        self.tokens.push(Token { kind: TokenKind::Eof, span: Span::new(self.file, end, end) });
+        self.tokens.push(Token {
+            kind: TokenKind::Eof,
+            span: Span::new(self.file, end, end),
+        });
 
-        LexOutput { tokens: self.tokens, errors: self.errors }
+        LexOutput {
+            tokens: self.tokens,
+            errors: self.errors,
+        }
     }
 
     /// Czyta jeden token zaczynający się od znaku `c`.
@@ -127,7 +139,9 @@ impl<'a> Lexer<'a> {
         }
         // `f"..."` — napis z wartościami w `{...}`.
         if text == "f" && self.cursor.peek() == Some('"') {
-            return self.format_string().unwrap_or(TokenKind::Ident(String::from("f")));
+            return self
+                .format_string()
+                .unwrap_or(TokenKind::Ident(String::from("f")));
         }
         match Keyword::lookup(text) {
             Some(keyword) => TokenKind::Keyword(keyword),
@@ -152,7 +166,9 @@ impl<'a> Lexer<'a> {
 
         let name_start = self.cursor.pos();
         self.cursor.eat_while(is_identifier_continue);
-        Some(TokenKind::Directive(self.cursor.slice_from(name_start).to_string()))
+        Some(TokenKind::Directive(
+            self.cursor.slice_from(name_start).to_string(),
+        ))
     }
 
     // ---------- operatory i interpunkcja ----------
@@ -175,7 +191,11 @@ impl<'a> Lexer<'a> {
 
     /// Zakres od `start` do bieżącej pozycji kursora.
     pub(crate) fn span_from(&self, start: usize) -> Span {
-        Span::new(self.file, self.offset + start, self.offset + self.cursor.pos())
+        Span::new(
+            self.file,
+            self.offset + start,
+            self.offset + self.cursor.pos(),
+        )
     }
 
     /// Zakres dokładnie od `start` do `end`.

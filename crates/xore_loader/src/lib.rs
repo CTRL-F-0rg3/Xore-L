@@ -16,6 +16,11 @@
 //!
 //! Moduł może mieć tylko nagłówek `.xrh` (deklaracje) i skompilowany kod `.xrb` obok —
 //! wtedy `.xrb` trafia na listę `prebuilt_bitcode` i zostanie dołączony przy linkowaniu.
+//!
+//! Biblioteka, która korzysta z biblioteki C (np. GTK, LLVM), może mieć w swoim katalogu plik
+//! `lib.link`: po jednym argumencie linkera w linii (np. `-lgtk-4`), puste linie i linie
+//! zaczynające się od `#` pomijamy. Argumenty trafiają do `link_arguments` i są przekazywane
+//! kompilatorowi C przy linkowaniu programu (tylko `exe`).
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -30,6 +35,8 @@ const HEADER_EXTENSION: &str = "xrh";
 const BITCODE_EXTENSION: &str = "xrb";
 /// Plik główny biblioteki: `lib/<nazwa>/lib.xro`.
 const LIBRARY_ROOT: &str = "lib";
+/// Argumenty linkera biblioteki: `lib/<nazwa>/lib.link`.
+const LINK_FILE: &str = "lib.link";
 
 pub struct LoadOptions {
     /// Nazwa projektu; moduł główny ma ścieżkę `[crate_name]`.
@@ -47,6 +54,8 @@ pub struct Program {
     pub root: usize,
     /// Skompilowane moduły `.xrb` bibliotek dostarczonych tylko jako nagłówek.
     pub prebuilt_bitcode: Vec<PathBuf>,
+    /// Argumenty linkera z plików `lib.link` użytych bibliotek (w kolejności wczytania).
+    pub link_arguments: Vec<String>,
     /// Pary (moduł dołączający, nagłówek) z `#included`.
     pub includes: Vec<(usize, usize)>,
 }
@@ -77,16 +86,26 @@ pub enum Origin {
 }
 
 /// Wczytuje plik główny i wszystko, czego używa. Błędy (także leksera i parsera) trafiają do `errors`.
-pub fn load(root_file: &Path, options: &LoadOptions, sources: &mut SourceMap, errors: &mut Vec<Diagnostic>) -> Option<Program> {
+pub fn load(
+    root_file: &Path,
+    options: &LoadOptions,
+    sources: &mut SourceMap,
+    errors: &mut Vec<Diagnostic>,
+) -> Option<Program> {
     let mut loader = Loader {
         options,
         sources,
         errors,
-        crate_dir: root_file.parent().map(Path::to_path_buf).unwrap_or_default(),
+        crate_dir: root_file
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default(),
         modules: Vec::new(),
         by_file: HashMap::new(),
         queue: VecDeque::new(),
         prebuilt_bitcode: Vec::new(),
+        link_arguments: Vec::new(),
+        linked_libraries: Vec::new(),
         includes: Vec::new(),
     };
 
@@ -98,7 +117,13 @@ pub fn load(root_file: &Path, options: &LoadOptions, sources: &mut SourceMap, er
     }
     loader.process_queue();
 
-    Some(Program { modules: loader.modules, root, prebuilt_bitcode: loader.prebuilt_bitcode, includes: loader.includes })
+    Some(Program {
+        modules: loader.modules,
+        root,
+        prebuilt_bitcode: loader.prebuilt_bitcode,
+        link_arguments: loader.link_arguments,
+        includes: loader.includes,
+    })
 }
 
 struct Loader<'a> {
@@ -113,6 +138,9 @@ struct Loader<'a> {
     /// Moduły, których `use` i `#included` jeszcze nie przejrzeliśmy.
     queue: VecDeque<usize>,
     prebuilt_bitcode: Vec<PathBuf>,
+    link_arguments: Vec<String>,
+    /// Biblioteki, których `lib.link` już przeczytaliśmy.
+    linked_libraries: Vec<String>,
     includes: Vec<(usize, usize)>,
 }
 
@@ -126,7 +154,9 @@ impl Loader<'_> {
                 match request {
                     Request::Crate(path, span) => self.load_crate_module(&path, span),
                     Request::Library(path, span) => self.load_library_module(&path, Some(span)),
-                    Request::Header(target, span) => self.load_header(&target, &directory, index, span),
+                    Request::Header(target, span) => {
+                        self.load_header(&target, &directory, index, span)
+                    }
                 }
             }
         }
@@ -161,8 +191,12 @@ impl Loader<'_> {
         let Some(library) = path.first() else { return };
         let Some(library_dir) = self.find_library(library) else {
             if let Some(span) = span {
-                let searched: Vec<String> =
-                    self.options.library_paths.iter().map(|dir| dir.display().to_string()).collect();
+                let searched: Vec<String> = self
+                    .options
+                    .library_paths
+                    .iter()
+                    .map(|dir| dir.display().to_string())
+                    .collect();
                 let error = Diagnostic::error(&E0201, span)
                     .label(format!("library `{library}` not found"))
                     .note(format!("searched in: {}", searched.join(", ")));
@@ -170,35 +204,63 @@ impl Loader<'_> {
             }
             return;
         };
+        self.read_link_file(library, &library_dir);
 
         if let Some((file, kind)) = find_module_file(&library_dir.join(LIBRARY_ROOT)) {
-            self.load_file(&file, vec![library.clone()], kind, Origin::Library(library.clone()));
+            self.load_file(
+                &file,
+                vec![library.clone()],
+                kind,
+                Origin::Library(library.clone()),
+            );
         }
         for length in 2..=path.len() {
             let relative: PathBuf = path[1..length].iter().collect();
             if let Some((file, kind)) = find_module_file(&library_dir.join(relative)) {
-                self.load_file(&file, path[..length].to_vec(), kind, Origin::Library(library.clone()));
+                self.load_file(
+                    &file,
+                    path[..length].to_vec(),
+                    kind,
+                    Origin::Library(library.clone()),
+                );
             }
         }
     }
 
     /// `#included <"plik.xrh">` — nagłówek obok pliku dołączającego albo w katalogach bibliotek.
-    fn load_header(&mut self, target: &IncludeTarget, directory: &Path, includer: usize, span: Span) {
+    fn load_header(
+        &mut self,
+        target: &IncludeTarget,
+        directory: &Path,
+        includer: usize,
+        span: Span,
+    ) {
         let relative = match target {
             IncludeTarget::File { path, .. } => PathBuf::from(path),
             IncludeTarget::Module(path) => {
-                let mut file: PathBuf = path.segments.iter().map(|segment| segment.ident.name.clone()).collect();
+                let mut file: PathBuf = path
+                    .segments
+                    .iter()
+                    .map(|segment| segment.ident.name.clone())
+                    .collect();
                 file.set_extension(HEADER_EXTENSION);
                 file
             }
         };
 
-        let candidates = std::iter::once(directory.join(&relative))
-            .chain(self.options.library_paths.iter().map(|dir| dir.join(&relative)));
+        let candidates = std::iter::once(directory.join(&relative)).chain(
+            self.options
+                .library_paths
+                .iter()
+                .map(|dir| dir.join(&relative)),
+        );
         let Some(file) = candidates.into_iter().find(|candidate| candidate.is_file()) else {
             let error = Diagnostic::error(&E0202, span)
                 .label(format!("cannot find `{}`", relative.display()))
-                .note(format!("looked next to the including file, in {}", directory.display()));
+                .note(format!(
+                    "looked next to the including file, in {}",
+                    directory.display()
+                ));
             self.errors.push(error);
             return;
         };
@@ -206,7 +268,10 @@ impl Loader<'_> {
         // Moduł nagłówka to „rodzeństwo” modułu dołączającego:
         // `main.xore` (moduł `app`) dołącza `math.xrh` → moduł `app::math`,
         // `utils.xro` (moduł `app::utils`) dołącza `math.xrh` → też `app::math`.
-        let stem = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = file
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let includer_module = &self.modules[includer];
         let mut module_path = includer_module.path.clone();
         if module_path.len() > 1 {
@@ -222,7 +287,13 @@ impl Loader<'_> {
     // ---------- wczytywanie pliku ----------
 
     /// Wczytuje i parsuje plik (raz). Zwraca indeks modułu.
-    fn load_file(&mut self, file: &Path, path: Vec<String>, kind: ModuleKind, origin: Origin) -> Option<usize> {
+    fn load_file(
+        &mut self,
+        file: &Path,
+        path: Vec<String>,
+        kind: ModuleKind,
+        origin: Origin,
+    ) -> Option<usize> {
         let key = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
         if let Some(&index) = self.by_file.get(&key) {
             return Some(index);
@@ -248,14 +319,41 @@ impl Loader<'_> {
         }
 
         let index = self.modules.len();
-        self.modules.push(LoadedModule { path, file: id, ast: output.module, kind, origin });
+        self.modules.push(LoadedModule {
+            path,
+            file: id,
+            ast: output.module,
+            kind,
+            origin,
+        });
         self.by_file.insert(key, index);
         self.queue.push_back(index);
         Some(index)
     }
 
+    /// Argumenty linkera z `lib.link` biblioteki (raz na bibliotekę).
+    fn read_link_file(&mut self, library: &str, library_dir: &Path) {
+        if self.linked_libraries.iter().any(|name| name == library) {
+            return;
+        }
+        self.linked_libraries.push(library.to_string());
+        let Ok(text) = std::fs::read_to_string(library_dir.join(LINK_FILE)) else {
+            return;
+        };
+        for line in text.lines() {
+            let argument = line.trim();
+            if !argument.is_empty() && !argument.starts_with('#') {
+                self.link_arguments.push(argument.to_string());
+            }
+        }
+    }
+
     fn find_library(&self, name: &str) -> Option<PathBuf> {
-        self.options.library_paths.iter().map(|dir| dir.join(name)).find(|dir| dir.is_dir())
+        self.options
+            .library_paths
+            .iter()
+            .map(|dir| dir.join(name))
+            .find(|dir| dir.is_dir())
     }
 
     fn directory_of(&self, module: usize) -> PathBuf {
@@ -277,7 +375,9 @@ fn find_module_file(base: &Path) -> Option<(PathBuf, ModuleKind)> {
 }
 
 fn has_source_sibling(header: &Path) -> bool {
-    SOURCE_EXTENSIONS.iter().any(|extension| header.with_extension(extension).is_file())
+    SOURCE_EXTENSIONS
+        .iter()
+        .any(|extension| header.with_extension(extension).is_file())
 }
 
 // ---------- co moduł chce wczytać ----------
@@ -320,6 +420,9 @@ pub fn use_tree_leaves(tree: &UseTree, prefix: &[String]) -> Vec<Vec<String>> {
     path.extend(tree.prefix.iter().map(|ident| ident.name.clone()));
     match &tree.kind {
         UseTreeKind::Single { .. } => vec![path],
-        UseTreeKind::Group(children) => children.iter().flat_map(|child| use_tree_leaves(child, &path)).collect(),
+        UseTreeKind::Group(children) => children
+            .iter()
+            .flat_map(|child| use_tree_leaves(child, &path))
+            .collect(),
     }
 }

@@ -47,19 +47,40 @@ pub enum FloatType {
 pub const POINTER_BITS: u32 = 64;
 
 impl IntType {
-    pub const I32: IntType = IntType { bits: 32, signed: true };
-    pub const I64: IntType = IntType { bits: 64, signed: true };
-    pub const U64: IntType = IntType { bits: 64, signed: false };
+    pub const I32: IntType = IntType {
+        bits: 32,
+        signed: true,
+    };
+    pub const I64: IntType = IntType {
+        bits: 64,
+        signed: true,
+    };
+    pub const U64: IntType = IntType {
+        bits: 64,
+        signed: false,
+    };
 
     /// Największa wartość tego typu.
     pub fn max_value(self) -> u128 {
-        let value_bits = if self.signed { self.bits - 1 } else { self.bits };
-        if value_bits == 128 { u128::MAX } else { (1u128 << value_bits) - 1 }
+        let value_bits = if self.signed {
+            self.bits - 1
+        } else {
+            self.bits
+        };
+        if value_bits == 128 {
+            u128::MAX
+        } else {
+            (1u128 << value_bits) - 1
+        }
     }
 
     /// Największa wartość bezwzględna liczby ujemnej (dla typów bez znaku: 0).
     pub fn max_negative(self) -> u128 {
-        if self.signed { 1u128 << (self.bits - 1) } else { 0 }
+        if self.signed {
+            1u128 << (self.bits - 1)
+        } else {
+            0
+        }
     }
 }
 
@@ -101,7 +122,9 @@ impl Type {
     /// Czy wartość tego typu można przypisać tam, gdzie oczekiwany jest `expected`?
     /// Bez żadnych niejawnych konwersji — tylko `Never` i `Error` pasują do wszystkiego.
     pub fn fits(&self, expected: &Type) -> bool {
-        self == expected || matches!(self, Type::Never | Type::Error) || matches!(expected, Type::Error)
+        self == expected
+            || matches!(self, Type::Never | Type::Error)
+            || matches!(expected, Type::Error)
     }
 
     /// Czy typ zawiera listę `[T]` (bezpośrednio albo w polu, wariancie, elemencie...)?
@@ -116,7 +139,12 @@ impl Type {
         self.is_comparable_inner(structs, enums, &mut Vec::new())
     }
 
-    fn is_comparable_inner(&self, structs: &[StructDef], enums: &[EnumDef], visiting: &mut Vec<Type>) -> bool {
+    fn is_comparable_inner(
+        &self,
+        structs: &[StructDef],
+        enums: &[EnumDef],
+        visiting: &mut Vec<Type>,
+    ) -> bool {
         // Typ, który zawiera sam siebie (przez listę): resztę sprawdza pierwsze odwiedzenie.
         if visiting.contains(self) {
             return true;
@@ -127,14 +155,21 @@ impl Type {
                 element.is_comparable_inner(structs, enums, visiting)
             }
             Type::Struct(id) => {
-                let Some(definition) = structs.get(*id) else { return false };
+                let Some(definition) = structs.get(*id) else {
+                    return false;
+                };
                 visiting.push(self.clone());
-                let comparable = definition.fields.iter().all(|field| field.ty.is_comparable_inner(structs, enums, visiting));
+                let comparable = definition
+                    .fields
+                    .iter()
+                    .all(|field| field.ty.is_comparable_inner(structs, enums, visiting));
                 visiting.pop();
                 comparable
             }
             Type::Enum(id) => {
-                let Some(definition) = enums.get(*id) else { return false };
+                let Some(definition) = enums.get(*id) else {
+                    return false;
+                };
                 visiting.push(self.clone());
                 let comparable = definition
                     .variants
@@ -148,26 +183,41 @@ impl Type {
         }
     }
 
-    fn is_owned_inner(&self, structs: &[StructDef], enums: &[EnumDef], visiting: &mut Vec<Type>) -> bool {
+    fn is_owned_inner(
+        &self,
+        structs: &[StructDef],
+        enums: &[EnumDef],
+        visiting: &mut Vec<Type>,
+    ) -> bool {
         // Typ, który zawiera sam siebie, może to robić tylko przez listę, a lista już jest "owned".
         if visiting.contains(self) {
             return false;
         }
         match self {
             Type::List(_) => true,
-            Type::Array(element, _) | Type::Optional(element) => element.is_owned_inner(structs, enums, visiting),
+            Type::Array(element, _) | Type::Optional(element) => {
+                element.is_owned_inner(structs, enums, visiting)
+            }
             Type::Fallible(value, error) => {
-                value.is_owned_inner(structs, enums, visiting) || error.is_owned_inner(structs, enums, visiting)
+                value.is_owned_inner(structs, enums, visiting)
+                    || error.is_owned_inner(structs, enums, visiting)
             }
             Type::Struct(id) => {
-                let Some(definition) = structs.get(*id) else { return false };
+                let Some(definition) = structs.get(*id) else {
+                    return false;
+                };
                 visiting.push(self.clone());
-                let owned = definition.fields.iter().any(|field| field.ty.is_owned_inner(structs, enums, visiting));
+                let owned = definition
+                    .fields
+                    .iter()
+                    .any(|field| field.ty.is_owned_inner(structs, enums, visiting));
                 visiting.pop();
                 owned
             }
             Type::Enum(id) => {
-                let Some(definition) = enums.get(*id) else { return false };
+                let Some(definition) = enums.get(*id) else {
+                    return false;
+                };
                 visiting.push(self.clone());
                 let owned = definition
                     .variants

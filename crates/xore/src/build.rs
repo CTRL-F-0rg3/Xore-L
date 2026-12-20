@@ -71,17 +71,28 @@ struct Build<'a> {
 
 pub fn build(options: &BuildOptions) -> Option<Built> {
     let started = Instant::now();
-    let name = options.name.clone().unwrap_or_else(|| file_stem(&options.input));
-    let project_dir = options.input.parent().map(Path::to_path_buf).unwrap_or_default();
-    let out_dir = options.out_dir.clone().unwrap_or_else(|| project_dir.join("build"));
+    let name = options
+        .name
+        .clone()
+        .unwrap_or_else(|| file_stem(&options.input));
+    let project_dir = options
+        .input
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let out_dir = options
+        .out_dir
+        .clone()
+        .unwrap_or_else(|| project_dir.join("build"));
 
-    let mut library_paths = vec![project_dir.join("lib")];
-    match bundled_library_dir() {
-        Some(bundled) => library_paths.push(bundled),
-        None => eprintln!("warning: the bundled libraries (core, std) were not found; set XORE_LIB to their directory"),
-    }
+    let library_paths = library_paths(&options.input);
 
-    let build = Build { options, name, out_dir, library_paths };
+    let build = Build {
+        options,
+        name,
+        out_dir,
+        library_paths,
+    };
 
     // Które przebiegi są potrzebne. Same pliki pośrednie (ll, asm...) — wersja dla systemu.
     let wants = |kind: Emit| options.emit.contains(&kind);
@@ -105,7 +116,11 @@ pub fn build(options: &BuildOptions) -> Option<Built> {
             built.executable = executable;
         }
     }
-    println!("{:>12} in {:.2}s", "Finished", started.elapsed().as_secs_f64());
+    println!(
+        "{:>12} in {:.2}s",
+        "Finished",
+        started.elapsed().as_secs_f64()
+    );
     Some(built)
 }
 
@@ -117,10 +132,7 @@ impl Build<'_> {
         let mut errors = Vec::new();
 
         // 1. wczytanie
-        let implicit_modules = match flavor {
-            Flavor::Hosted => vec![module_path(&["std", "io"]), module_path(&["std", "rt"]), module_path(&["std", "fmt"])],
-            Flavor::Freestanding => Vec::new(),
-        };
+        let implicit_modules = implicit_modules(flavor == Flavor::Hosted);
         let load_options = xore_loader::LoadOptions {
             crate_name: self.name.clone(),
             library_paths: self.library_paths.clone(),
@@ -153,7 +165,12 @@ impl Build<'_> {
             Ok(compilation) => compilation,
             Err(message) => return self.fail_global(&sources, &E0501, &message, None),
         };
-        println!("{:>12} {}{label} ({})", "Compiling", self.name, compilation.target_triple());
+        println!(
+            "{:>12} {}{label} ({})",
+            "Compiling",
+            self.name,
+            compilation.target_triple()
+        );
 
         let work_dir = self.out_dir.join(flavor.directory());
         if let Err(message) = compilation.write_units(&work_dir.join("xrb")) {
@@ -171,15 +188,23 @@ impl Build<'_> {
         }
 
         // 5. pliki pośrednie
-        let suffix = if several_flavors && flavor == Flavor::Freestanding { "-elf" } else { "" };
-        let artifact = |extension: &str| self.out_dir.join(format!("{}{suffix}.{extension}", self.name));
+        let suffix = if several_flavors && flavor == Flavor::Freestanding {
+            "-elf"
+        } else {
+            ""
+        };
+        let artifact = |extension: &str| {
+            self.out_dir
+                .join(format!("{}{suffix}.{extension}", self.name))
+        };
         let mut produced = Vec::new();
 
         // Biblioteka: gotowy katalog `build/<nazwa>/` z `lib.xrb` i `lib.xrh` do skopiowania do `lib/`.
         if options.library {
             let package = self.out_dir.join(&self.name);
             let root = &program.modules[program.root];
-            let header = crate::header::generate(&hir, &root.path, &root.ast, sources.get(root.file));
+            let header =
+                crate::header::generate(&hir, &root.path, &root.ast, sources.get(root.file));
             let written = std::fs::create_dir_all(&package)
                 .and_then(|()| std::fs::write(package.join("lib.xrh"), header))
                 .map_err(|error| format!("cannot write `{}`: {error}", package.display()))
@@ -193,7 +218,9 @@ impl Build<'_> {
 
         for emit in &options.emit {
             let result = match emit {
-                Emit::Xrb if !options.library => Some((artifact("xrb"), linked.write_bitcode(&artifact("xrb")))),
+                Emit::Xrb if !options.library => {
+                    Some((artifact("xrb"), linked.write_bitcode(&artifact("xrb"))))
+                }
                 Emit::Ll => Some((artifact("ll"), linked.write_ir(&artifact("ll")))),
                 Emit::Asm => Some((artifact("s"), linked.write_assembly(&artifact("s")))),
                 _ => None,
@@ -206,8 +233,15 @@ impl Build<'_> {
             }
         }
 
-        let object = if options.emit.contains(&Emit::Obj) { artifact("o") } else { work_dir.join(format!("{}.o", self.name)) };
-        let needs_object = options.emit.iter().any(|emit| matches!(emit, Emit::Obj | Emit::Exe | Emit::Elf | Emit::Bin));
+        let object = if options.emit.contains(&Emit::Obj) {
+            artifact("o")
+        } else {
+            work_dir.join(format!("{}.o", self.name))
+        };
+        let needs_object = options
+            .emit
+            .iter()
+            .any(|emit| matches!(emit, Emit::Obj | Emit::Exe | Emit::Elf | Emit::Bin));
         if needs_object {
             if let Err(message) = linked.write_object(&object) {
                 return self.fail_global(&sources, &E0501, &message, None);
@@ -222,8 +256,17 @@ impl Build<'_> {
         match flavor {
             Flavor::Hosted if options.emit.contains(&Emit::Exe) => {
                 let extension = if linked.is_windows() { ".exe" } else { "" };
-                let path = options.output.clone().unwrap_or_else(|| self.out_dir.join(format!("{}{extension}", self.name)));
-                self.link(&sources, &object, &path, LinkKind::Hosted)?;
+                let path = options
+                    .output
+                    .clone()
+                    .unwrap_or_else(|| self.out_dir.join(format!("{}{extension}", self.name)));
+                self.link(
+                    &sources,
+                    &object,
+                    &path,
+                    LinkKind::Hosted,
+                    &program.link_arguments,
+                )?;
                 produced.push(path.clone());
                 executable_path = Some(path);
             }
@@ -235,7 +278,7 @@ impl Build<'_> {
                     _ if wants_elf => artifact("elf"),
                     _ => work_dir.join(format!("{}.elf", self.name)),
                 };
-                self.link(&sources, &object, &elf, LinkKind::Freestanding)?;
+                self.link(&sources, &object, &elf, LinkKind::Freestanding, &program.link_arguments)?;
                 if wants_elf {
                     produced.push(elf.clone());
                 }
@@ -269,12 +312,26 @@ impl Build<'_> {
         Some(executable_path)
     }
 
-    fn link(&self, sources: &SourceMap, object: &Path, output: &Path, kind: LinkKind) -> Option<()> {
+    fn link(
+        &self,
+        sources: &SourceMap,
+        object: &Path,
+        output: &Path,
+        kind: LinkKind,
+        arguments: &[String],
+    ) -> Option<()> {
         if let Some(parent) = output.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         let objects = [object.to_path_buf()];
-        let request = LinkRequest { objects: &objects, output, kind, target: self.options.target.as_deref() };
+        let request = LinkRequest {
+            objects: &objects,
+            output,
+            kind,
+            arguments,
+            script: self.options.linker_script.as_deref(),
+            target: self.options.target.as_deref(),
+        };
         match xore_link::link(&request) {
             Ok(()) => Some(()),
             Err(error) => {
@@ -286,7 +343,9 @@ impl Build<'_> {
                     details.push(error.output.clone());
                 }
                 let help = match kind {
-                    LinkKind::Hosted => "check that a C compiler (cc, clang or gcc) is installed, or set XORE_CC",
+                    LinkKind::Hosted => {
+                        "check that a C compiler (cc, clang or gcc) is installed, or set XORE_CC"
+                    }
                     LinkKind::Freestanding => "check that ld.lld is installed, or set XORE_LD",
                 };
                 self.fail_global(sources, &E0500, &error.message, Some((details, help)))
@@ -324,15 +383,45 @@ impl Build<'_> {
 }
 
 pub fn renderer(sources: &SourceMap) -> Renderer<'_> {
-    Renderer::new(sources).colors(Renderer::should_use_colors()).highlighter(&SyntaxHighlighter)
+    Renderer::new(sources)
+        .colors(Renderer::should_use_colors())
+        .highlighter(&SyntaxHighlighter)
+}
+
+/// Katalogi bibliotek dla programu `input`: najpierw `lib/` obok pliku głównego, potem `core`/`std`.
+pub fn library_paths(input: &Path) -> Vec<PathBuf> {
+    let project_dir = input.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut library_paths = vec![project_dir.join("lib")];
+    match bundled_library_dir() {
+        Some(bundled) => library_paths.push(bundled),
+        None => eprintln!(
+            "warning: the bundled libraries (core, std) were not found; set XORE_LIB to their directory"
+        ),
+    }
+    library_paths
+}
+
+/// Moduły wczytywane zawsze, bez `use`. Tylko program dla systemu ma `std`.
+pub fn implicit_modules(hosted: bool) -> Vec<Vec<String>> {
+    if !hosted {
+        return Vec::new();
+    }
+    vec![
+        module_path(&["std", "io"]),
+        module_path(&["std", "rt"]),
+        module_path(&["std", "fmt"]),
+    ]
 }
 
 fn module_path(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
-fn file_stem(path: &Path) -> String {
-    path.file_stem().map_or_else(|| "program".to_string(), |stem| stem.to_string_lossy().into_owned())
+pub fn file_stem(path: &Path) -> String {
+    path.file_stem().map_or_else(
+        || "program".to_string(),
+        |stem| stem.to_string_lossy().into_owned(),
+    )
 }
 
 /// Katalog z bibliotekami `core` i `std`. Szukamy kolejno:
@@ -343,7 +432,10 @@ fn bundled_library_dir() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("XORE_LIB") {
         candidates.push(PathBuf::from(path));
     }
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
         candidates.push(exe_dir.join("../lib"));
         candidates.push(exe_dir.join("../../lib"));
     }
@@ -351,6 +443,10 @@ fn bundled_library_dir() -> Option<PathBuf> {
 
     candidates
         .into_iter()
-        .find(|directory| BUNDLED_LIBRARIES.iter().any(|library| directory.join(library).join("lib.xro").is_file()))
+        .find(|directory| {
+            BUNDLED_LIBRARIES
+                .iter()
+                .any(|library| directory.join(library).join("lib.xro").is_file())
+        })
         .map(|directory| directory.canonicalize().unwrap_or(directory))
 }

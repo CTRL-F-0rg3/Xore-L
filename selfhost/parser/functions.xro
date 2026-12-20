@@ -17,6 +17,8 @@
 use crate::lexer::token::{Keyword, TokenKind};
 use crate::parser::expressions;
 use crate::parser::parser;
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::Span;
 use crate::parser::parser::{Parser, Reported};
 use crate::parser::patterns;
 use crate::parser::statements;
@@ -115,6 +117,7 @@ fn parse_function_definition(mut p : Parser, name : Ident) -> FunctionDefinition
 
 // `nazwa : Typ [= domyślna]` albo `self`.
 fn parse_parameter(mut p : Parser) -> Param ! Reported {
+    let start : usize = parser::start(p);
     let mode : ParamMode = parse_parameter_mode(p);
 
     if parser::at_keyword(p, Keyword::SelfValue) {
@@ -124,7 +127,7 @@ fn parse_parameter(mut p : Parser) -> Param ! Reported {
         if parser::eat(p, TokenKind::Colon) {
             ty = some(types::parse_type(p)?);
         }
-        return Param { pattern, mode, ty, default: none };
+        return Param { pattern, mode, ty, default: none, start, end: parser::previous_end(p) };
     }
 
     let name : Ident = parser::expect_ident(p, "a parameter name")?;
@@ -133,7 +136,13 @@ fn parse_parameter(mut p : Parser) -> Param ! Reported {
         ty = some(types::parse_type(p)?);
     } else {
         // Błąd zgłaszamy, ale czytamy dalej — reszta funkcji może być poprawna.
-        parser::report(p, "E0103", f"parameter `{name.name}` has no type", name.start);
+        let at : Span = ident_span(p, name);
+        parser::report(
+            p,
+            parser::error("E0103", at)
+                .label(f"parameter `{name.name}` has no type")
+                .suggestion("declare its type:", f"{name.name} : Type"),
+        );
     }
     let mut default : ExprId? = none;
     if parser::eat(p, TokenKind::Eq) {
@@ -141,7 +150,7 @@ fn parse_parameter(mut p : Parser) -> Param ! Reported {
     }
 
     let pattern : PatternId = binding(p, name.name, name.start);
-    Param { pattern, mode, ty, default }
+    Param { pattern, mode, ty, default, start, end: parser::previous_end(p) }
 }
 
 // `mut` albo `own` przed nazwą parametru. `own` nie jest słowem kluczowym: znaczy coś
@@ -173,8 +182,9 @@ fn binding(mut p : Parser, name : str, at : usize) -> PatternId {
 
 fn parse_header_clauses(mut p : Parser) -> [HeaderClause] ! Reported {
     let mut clauses : [HeaderClause] = [];
-    // Najpóźniejsza grupa, jaka dotąd wystąpiła.
+    // Najpóźniejsza grupa, jaka dotąd wystąpiła, i gdzie.
     let mut latest : u8 = NO_GROUP;
+    let mut latest_span : Span = diagnostic::span(p.file, 0, 0);
 
     while true {
         let begin : usize = parser::start(p);
@@ -195,11 +205,19 @@ fn parse_header_clauses(mut p : Parser) -> [HeaderClause] ! Reported {
             _ => break,
         }
 
+        let span : Span = parser::span_since(p, begin);
         if group < latest {
-            let message : str = f"{group_name(group)} must come before {group_name(latest)}";
-            parser::report(p, "E0104", message, begin);
+            let previous : str = group_name(latest);
+            parser::report(
+                p,
+                parser::error("E0104", span)
+                    .label(f"{group_name(group)} must come before {previous}")
+                    .secondary(latest_span, f"{previous} here")
+                    .note("the order is: `if` guards, then `requires`/`ensures`, then `where`, then `-> Type`"),
+            );
         } elif group > latest {
             latest = group;
+            latest_span = span;
         }
     }
     clauses
@@ -214,8 +232,13 @@ fn parse_guards(mut p : Parser, mut clauses : [HeaderClause]) -> unit ! Reported
     }
 
     if parser::at_keyword(p, Keyword::Else) {
-        let at : usize = parser::start(p);
-        fail parser::report(p, "E0100", "guards cannot end with a plain `else`", at);
+        let at : Span = parser::current_span(p);
+        fail parser::report(
+            p,
+            parser::error("E0100", at)
+                .label("guards cannot end with a plain `else`")
+                .help("the function body runs when no guard matches; move that code into the body"),
+        );
     }
 }
 
@@ -266,8 +289,13 @@ fn type_into_bound(mut p : Parser, ty : TypeId) -> Path ! Reported {
         TypeKind::Path(path) => return path.clone(),
         _ => {}
     }
-    let at : usize = p.ast.types[ty].start;
-    fail parser::report(p, "E0100", "expected a trait name, like `Ord`", at)
+    let at : Span = diagnostic::span(p.file, p.ast.types[ty].start, p.ast.types[ty].end);
+    fail parser::report(
+        p,
+        parser::error("E0100", at)
+            .label("expected a trait name, like `Ord`")
+            .help("a value binding needs `= value`: `where x : i32 = 1`"),
+    )
 }
 
 // ---------- typ zwracany i ciało ----------
@@ -296,8 +324,15 @@ fn parse_return_type(mut p : Parser, function : Ident) -> ReturnType {
             return ReturnType { ty, error };
         }
     } else {
-        let missing_at : usize = parser::previous_end(p);
-        parser::report(p, "E0102", "expected `-> Type` here", missing_at);
+        let missing_at : Span = parser::after_previous(p);
+        let name_span : Span = ident_span(p, function);
+        parser::report(
+            p,
+            parser::error("E0102", missing_at)
+                .label("expected `-> Type` here")
+                .secondary(name_span, f"function `{function.name}` has no return type")
+                .suggestion("if it returns nothing, write:", "-> unit"),
+        );
     }
     let at : usize = parser::previous_end(p);
     ReturnType { ty: unit_type(p, at), error: none }
@@ -333,7 +368,7 @@ fn parse_function_body(mut p : Parser) -> FunctionBody ! Reported {
 fn parse_function_clauses(mut p : Parser, name : Ident) -> [FunctionClause] ! Reported {
     let mut clauses : [FunctionClause] = [];
     while parser::at(p, TokenKind::Pipe) {
-        parser::bump(p);
+        let clause_start : usize = parser::bump(p).start;
         let open : usize = parser::expect(p, TokenKind::LParen)?;
         let saved : bool = p.struct_literals;
         p.struct_literals = true;
@@ -352,17 +387,21 @@ fn parse_function_clauses(mut p : Parser, name : Ident) -> [FunctionClause] ! Re
             TokenKind::Eq | TokenKind::LBrace => parse_function_body(p)?,
             _ => fail parser::unexpected(p, "`=` or `{` with the clause body"),
         };
-        clauses.push(FunctionClause { parameters, returns, body });
+        clauses.push(FunctionClause { parameters, returns, body, start: clause_start, end: parser::previous_end(p) });
     }
     clauses
 }
 
 // Parametr klauzuli: dowolny wzorzec, opcjonalnie z typem (`0`, `n : u64`).
 fn parse_clause_parameter(mut p : Parser) -> Param ! Reported {
+    let start : usize = parser::start(p);
     let pattern : PatternId = patterns::parse_single_pattern(p)?;
     let mut ty : TypeId? = none;
     if parser::eat(p, TokenKind::Colon) {
         ty = some(types::parse_type(p)?);
     }
-    Param { pattern, mode: ParamMode::Borrow, ty, default: none }
+    Param { pattern, mode: ParamMode::Borrow, ty, default: none, start, end: parser::previous_end(p) }
 }
+
+// Miejsce nazwy w kodzie.
+fn ident_span(p : Parser, name : Ident) -> Span = diagnostic::span(p.file, name.start, name.start + name.name.len());

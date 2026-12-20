@@ -18,7 +18,10 @@ use crate::*;
 
 /// Wypisuje cały plik: jeden element w linii. `source` to tekst pliku (stąd tekst liczb).
 pub fn dump_module(module: &Module, source: &str) -> String {
-    let mut printer = Printer { source: Some(source), out: String::new() };
+    let mut printer = Printer {
+        source: Some(source),
+        out: String::new(),
+    };
     for item in &module.items {
         printer.item(item, 0);
     }
@@ -291,7 +294,12 @@ impl Printer<'_> {
                 self.text("(ensures ");
                 self.expr(condition);
             }
-            HeaderClause::WhereValue { name, ty, value, otherwise } => {
+            HeaderClause::WhereValue {
+                name,
+                ty,
+                value,
+                otherwise,
+            } => {
                 self.text("(where ");
                 self.text(&name.name);
                 self.text(" : ");
@@ -423,7 +431,10 @@ impl Printer<'_> {
                 self.list(elements, ", ", Self::ty);
                 self.text(")");
             }
-            TypeKind::Function { parameters, returns } => {
+            TypeKind::Function {
+                parameters,
+                returns,
+            } => {
                 self.text("fn(");
                 self.list(parameters, ", ", Self::ty);
                 self.text(") -> ");
@@ -446,7 +457,11 @@ impl Printer<'_> {
                 self.text(&name.name);
             }
             PatternKind::Literal(value) => self.expr(value),
-            PatternKind::Range { start, end, inclusive } => {
+            PatternKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
                 self.expr(start);
                 self.text(if *inclusive { "..=" } else { ".." });
                 self.expr(end);
@@ -462,7 +477,11 @@ impl Printer<'_> {
                 self.list(fields, ", ", Self::pattern);
                 self.text(")");
             }
-            PatternKind::Struct { path, fields, has_rest } => {
+            PatternKind::Struct {
+                path,
+                fields,
+                has_rest,
+            } => {
                 self.path(path);
                 self.text(" { ");
                 self.list(fields, ", ", |printer, field| {
@@ -663,7 +682,11 @@ impl Printer<'_> {
                 self.expr(right);
                 self.text(")");
             }
-            ExprKind::Range { start, end, inclusive } => {
+            ExprKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
                 self.text(if *inclusive { "(..= " } else { "(.. " });
                 self.expr(start);
                 self.text(" ");
@@ -683,7 +706,13 @@ impl Printer<'_> {
                 self.arguments(arguments);
                 self.text(")");
             }
-            ExprKind::MethodCall { receiver, method, generics, arguments, optional } => {
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                generics,
+                arguments,
+                optional,
+            } => {
                 self.text(if *optional { "(?." } else { "(." });
                 self.text(&method.name);
                 if !generics.is_empty() {
@@ -696,7 +725,11 @@ impl Printer<'_> {
                 self.arguments(arguments);
                 self.text(")");
             }
-            ExprKind::Field { object, field, optional } => {
+            ExprKind::Field {
+                object,
+                field,
+                optional,
+            } => {
                 self.text(if *optional { "(?. " } else { "(. " });
                 self.expr(object);
                 self.text(" ");
@@ -725,7 +758,10 @@ impl Printer<'_> {
                 self.expr(inner);
                 self.text(")");
             }
-            ExprKind::If { branches, else_block } => {
+            ExprKind::If {
+                branches,
+                else_block,
+            } => {
                 self.text("(if");
                 for branch in branches {
                     self.text(" (");
@@ -757,7 +793,11 @@ impl Printer<'_> {
                 }
                 self.text(")");
             }
-            ExprKind::For { pattern, iterable, body } => {
+            ExprKind::For {
+                pattern,
+                iterable,
+                body,
+            } => {
                 self.text("(for ");
                 self.pattern(pattern);
                 self.text(" ");
@@ -773,7 +813,11 @@ impl Printer<'_> {
                 self.block(body);
                 self.text(")");
             }
-            ExprKind::Closure { parameters, returns, body } => {
+            ExprKind::Closure {
+                parameters,
+                returns,
+                body,
+            } => {
                 self.text("(|");
                 self.list(parameters, ", ", Self::param);
                 self.text("|");
@@ -808,7 +852,10 @@ impl Printer<'_> {
 
 /// Wypisuje jedną część drzewa bez tekstu pliku.
 fn show(f: &mut Formatter<'_>, write: impl FnOnce(&mut Printer)) -> fmt::Result {
-    let mut printer = Printer { source: None, out: String::new() };
+    let mut printer = Printer {
+        source: None,
+        out: String::new(),
+    };
     write(&mut printer);
     f.write_str(&printer.out)
 }

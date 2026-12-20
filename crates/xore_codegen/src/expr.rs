@@ -5,7 +5,10 @@ use xore_sema::types::{IntType, Type};
 
 use crate::function::FunctionGen;
 use crate::llvm::{FloatPredicate, IntPredicate, Value};
-use crate::types::{ENUM_PAYLOAD, ENUM_TAG, LIST_CAPACITY, LIST_DATA, LIST_LENGTH, OPTIONAL_PRESENT, OPTIONAL_VALUE, STR_LENGTH, STR_POINTER};
+use crate::types::{
+    ENUM_PAYLOAD, ENUM_TAG, LIST_CAPACITY, LIST_DATA, LIST_LENGTH, OPTIONAL_PRESENT,
+    OPTIONAL_VALUE, STR_LENGTH, STR_POINTER,
+};
 
 /// Do tylu elementów `[x; N]` może być zwykłą wartością; większe tablice budujemy w pamięci.
 const ARRAY_REPEAT_UNROLL_LIMIT: u64 = 16;
@@ -16,7 +19,9 @@ impl FunctionGen<'_, '_> {
             ExprKind::Int(value) => self.llvm().const_int(self.ty(&expr.ty), *value),
             ExprKind::Float(value) => self.llvm().const_float(self.ty(&expr.ty), *value),
             ExprKind::Bool(value) => self.llvm().const_bool(*value),
-            ExprKind::Char(value) => self.llvm().const_int(self.ty(&Type::Char), u128::from(*value as u32)),
+            ExprKind::Char(value) => self
+                .llvm()
+                .const_int(self.ty(&Type::Char), u128::from(*value as u32)),
             ExprKind::Str(text) => self.module.string(text),
             ExprKind::Format(pieces) => return self.format(pieces),
             ExprKind::Unit => self.llvm().unit_value(),
@@ -31,13 +36,24 @@ impl FunctionGen<'_, '_> {
                 self.set_alive(*local, false); // wartość ma teraz nowego właściciela
                 value
             }
-            ExprKind::Call { function, arguments } => return self.call(*function, arguments),
+            ExprKind::Call {
+                function,
+                arguments,
+            } => return self.call(*function, arguments),
             ExprKind::Unary { op, operand } => {
                 let value = self.expr(operand)?;
                 self.unary(*op, value, &operand.ty)
             }
-            ExprKind::Binary { op: BinaryOp::And, left, right } => return self.short_circuit(true, left, right),
-            ExprKind::Binary { op: BinaryOp::Or, left, right } => return self.short_circuit(false, left, right),
+            ExprKind::Binary {
+                op: BinaryOp::And,
+                left,
+                right,
+            } => return self.short_circuit(true, left, right),
+            ExprKind::Binary {
+                op: BinaryOp::Or,
+                left,
+                right,
+            } => return self.short_circuit(false, left, right),
             ExprKind::Binary { op, left, right } => {
                 let left_value = self.expr(left)?;
                 let right_value = self.expr(right)?;
@@ -115,7 +131,10 @@ impl FunctionGen<'_, '_> {
                 let optional_type = self.ty(&expr.ty);
                 let slot = self.temporary(optional_type, "some");
                 let llvm = self.llvm();
-                llvm.store(llvm.const_bool(true), llvm.struct_field_pointer(optional_type, slot, OPTIONAL_PRESENT));
+                llvm.store(
+                    llvm.const_bool(true),
+                    llvm.struct_field_pointer(optional_type, slot, OPTIONAL_PRESENT),
+                );
                 let value_pointer = llvm.struct_field_pointer(optional_type, slot, OPTIONAL_VALUE);
                 self.store_expr(value, value_pointer)?;
                 self.llvm().load(optional_type, slot)
@@ -131,7 +150,12 @@ impl FunctionGen<'_, '_> {
                 let index = self.expr(index)?;
                 self.str_byte(text, index)
             }
-            ExprKind::StrSlice { text, start, end, inclusive } => {
+            ExprKind::StrSlice {
+                text,
+                start,
+                end,
+                inclusive,
+            } => {
                 let text = self.expr(text)?;
                 let start = self.expr(start)?;
                 let end = self.expr(end)?;
@@ -139,18 +163,38 @@ impl FunctionGen<'_, '_> {
             }
 
             ExprKind::Block(block) => return self.block(block),
-            ExprKind::If { condition, then_block, else_block } => {
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
                 return self.if_expr(condition, then_block, else_block.as_ref(), &expr.ty);
             }
-            ExprKind::Match { scrutinees, arms } => return self.match_expr(scrutinees, arms, &expr.ty),
+            ExprKind::Match { scrutinees, arms } => {
+                return self.match_expr(scrutinees, arms, &expr.ty);
+            }
             ExprKind::While { condition, body } => return self.while_loop(condition, body),
-            ExprKind::ForRange { variable, start, end, inclusive, body } => {
+            ExprKind::ForRange {
+                variable,
+                start,
+                end,
+                inclusive,
+                body,
+            } => {
                 return self.for_range(*variable, start, end, *inclusive, body);
             }
-            ExprKind::ForArray { variable, array, body } => return self.for_array(*variable, array, body),
+            ExprKind::ForArray {
+                variable,
+                array,
+                body,
+            } => return self.for_array(*variable, array, body),
             ExprKind::Break => {
                 let current = self.loops.last().expect("`break` poza pętlą");
-                let (target, depth, temporaries) = (current.break_to, current.scope_depth, current.temporaries_depth);
+                let (target, depth, temporaries) = (
+                    current.break_to,
+                    current.scope_depth,
+                    current.temporaries_depth,
+                );
                 self.drop_temporaries_from(temporaries);
                 self.drop_scopes_from(depth);
                 self.llvm().branch(target);
@@ -158,7 +202,11 @@ impl FunctionGen<'_, '_> {
             }
             ExprKind::Continue => {
                 let current = self.loops.last().expect("`continue` poza pętlą");
-                let (target, depth, temporaries) = (current.continue_to, current.scope_depth, current.temporaries_depth);
+                let (target, depth, temporaries) = (
+                    current.continue_to,
+                    current.scope_depth,
+                    current.temporaries_depth,
+                );
                 self.drop_temporaries_from(temporaries);
                 self.drop_scopes_from(depth);
                 self.llvm().branch(target);
@@ -178,7 +226,9 @@ impl FunctionGen<'_, '_> {
                 return None;
             }
             ExprKind::Try(value) => return self.try_expr(value),
-            ExprKind::Catch { value, fallback } => return self.catch_expr(value, fallback, &expr.ty),
+            ExprKind::Catch { value, fallback } => {
+                return self.catch_expr(value, fallback, &expr.ty);
+            }
             ExprKind::Assign { target, op, value } => {
                 self.assign(target, *op, value)?;
                 self.llvm().unit_value()
@@ -237,7 +287,9 @@ impl FunctionGen<'_, '_> {
             Type::Str => llvm.extract_value(value, STR_POINTER),
             Type::Float(_) if is_variadic_extra => llvm.float_cast(value, llvm.f64_type()),
             Type::Bool if is_variadic_extra => llvm.zero_extend(value, llvm.int_type(32)),
-            Type::Int(int) if is_variadic_extra && int.bits < 32 => llvm.int_cast(value, llvm.int_type(32), int.signed),
+            Type::Int(int) if is_variadic_extra && int.bits < 32 => {
+                llvm.int_cast(value, llvm.int_type(32), int.signed)
+            }
             _ => value,
         }
     }
@@ -246,7 +298,9 @@ impl FunctionGen<'_, '_> {
     fn c_string(&mut self, pointer: Value) -> Value {
         let llvm = self.llvm();
         let strlen_type = llvm.function_type(llvm.int_type(64), &[llvm.pointer_type()], false);
-        let strlen = llvm.get_function("strlen").unwrap_or_else(|| llvm.add_function("strlen", strlen_type));
+        let strlen = llvm
+            .get_function("strlen")
+            .unwrap_or_else(|| llvm.add_function("strlen", strlen_type));
         let length = llvm.call(strlen_type, strlen, &[pointer]);
         let text = llvm.poison(self.module.types.str_type(llvm));
         let text = llvm.insert_value(text, pointer, STR_POINTER);
@@ -291,17 +345,32 @@ impl FunctionGen<'_, '_> {
     }
 
     /// Operator dwuargumentowy dla gotowych wartości (używany też przez `+=` itp.).
-    pub fn binary(&mut self, op: BinaryOp, left: Value, right: Value, left_ty: &Type, right_ty: &Type) -> Value {
+    pub fn binary(
+        &mut self,
+        op: BinaryOp,
+        left: Value,
+        right: Value,
+        left_ty: &Type,
+        right_ty: &Type,
+    ) -> Value {
         match left_ty {
             Type::Int(int) => self.int_binary(op, left, right, *int, right_ty),
             Type::Float(_) => self.float_binary(op, left, right, right_ty),
             Type::Str => {
                 let equal = self.str_equals(left, right);
-                if op == BinaryOp::NotEqual { self.llvm().not(equal) } else { equal }
+                if op == BinaryOp::NotEqual {
+                    self.llvm().not(equal)
+                } else {
+                    equal
+                }
             }
             // Struktury, enumy z danymi, listy, tablice i `T?`: pole po polu (`xore.eq.<typ>`).
-            Type::Struct(_) | Type::List(_) | Type::Array(..) | Type::Optional(_) => self.compound_equal(op, left, right, left_ty),
-            Type::Enum(id) if !self.module.program.enums[*id].is_fieldless() => self.compound_equal(op, left, right, left_ty),
+            Type::Struct(_) | Type::List(_) | Type::Array(..) | Type::Optional(_) => {
+                self.compound_equal(op, left, right, left_ty)
+            }
+            Type::Enum(id) if !self.module.program.enums[*id].is_fieldless() => {
+                self.compound_equal(op, left, right, left_ty)
+            }
             // Enumy bez danych: porównujemy numery wariantów.
             Type::Enum(_) => {
                 let left_tag = self.llvm().extract_value(left, ENUM_TAG);
@@ -326,10 +395,21 @@ impl FunctionGen<'_, '_> {
         self.llvm().store(left, left_slot);
         self.llvm().store(right, right_slot);
         let equal = self.module.equal_values(ty, left_slot, right_slot);
-        if op == BinaryOp::NotEqual { self.llvm().not(equal) } else { equal }
+        if op == BinaryOp::NotEqual {
+            self.llvm().not(equal)
+        } else {
+            equal
+        }
     }
 
-    fn int_binary(&mut self, op: BinaryOp, left: Value, right: Value, int: IntType, right_ty: &Type) -> Value {
+    fn int_binary(
+        &mut self,
+        op: BinaryOp,
+        left: Value,
+        right: Value,
+        int: IntType,
+        right_ty: &Type,
+    ) -> Value {
         let llvm = self.llvm();
         match op {
             BinaryOp::Add => llvm.add(left, right),
@@ -337,7 +417,9 @@ impl FunctionGen<'_, '_> {
             BinaryOp::Multiply => llvm.mul(left, right),
             BinaryOp::Divide | BinaryOp::Remainder => self.checked_division(op, left, right, int),
             BinaryOp::Power => {
-                let Type::Int(exponent_type) = right_ty else { unreachable!("wykładnik jest liczbą całkowitą") };
+                let Type::Int(exponent_type) = right_ty else {
+                    unreachable!("wykładnik jest liczbą całkowitą")
+                };
                 self.int_power(left, right, *exponent_type)
             }
             BinaryOp::BitAnd => llvm.and(left, right),
@@ -380,7 +462,9 @@ impl FunctionGen<'_, '_> {
     fn checked_division(&mut self, op: BinaryOp, left: Value, right: Value, int: IntType) -> Value {
         let ty = self.llvm().type_of(left);
         let zero = self.llvm().const_zero(ty);
-        let not_zero = self.llvm().int_compare(IntPredicate::LLVMIntNE, right, zero);
+        let not_zero = self
+            .llvm()
+            .int_compare(IntPredicate::LLVMIntNE, right, zero);
         self.assert(not_zero, "attempt to divide by zero");
 
         if int.signed {
@@ -412,10 +496,14 @@ impl FunctionGen<'_, '_> {
     fn int_power(&mut self, base: Value, exponent: Value, exponent_type: IntType) -> Value {
         let ty = self.llvm().type_of(base);
         let i64_type = self.llvm().int_type(64);
-        let exponent = self.llvm().int_cast(exponent, i64_type, exponent_type.signed);
+        let exponent = self
+            .llvm()
+            .int_cast(exponent, i64_type, exponent_type.signed);
         if exponent_type.signed {
             let zero = self.llvm().const_i64(0);
-            let not_negative = self.llvm().int_compare(IntPredicate::LLVMIntSGE, exponent, zero);
+            let not_negative = self
+                .llvm()
+                .int_compare(IntPredicate::LLVMIntSGE, exponent, zero);
             self.assert(not_negative, "negative exponent in integer `**`");
         }
 
@@ -455,7 +543,10 @@ impl FunctionGen<'_, '_> {
         let a = llvm.load(ty, base_slot);
         llvm.store(llvm.mul(a, a), base_slot);
         let n = llvm.load(i64_type, exponent_slot);
-        llvm.store(llvm.logical_shift_right(n, llvm.const_i64(1)), exponent_slot);
+        llvm.store(
+            llvm.logical_shift_right(n, llvm.const_i64(1)),
+            exponent_slot,
+        );
         llvm.branch(check_block);
 
         llvm.position_at_end(end_block);
@@ -474,10 +565,16 @@ impl FunctionGen<'_, '_> {
             BinaryOp::Remainder => llvm.float_rem(left, right),
             BinaryOp::Power => {
                 // `x ** n` z całkowitym `n`: wbudowane `llvm.powi`.
-                let Type::Int(exponent_type) = right_ty else { unreachable!("wykładnik jest liczbą całkowitą") };
+                let Type::Int(exponent_type) = right_ty else {
+                    unreachable!("wykładnik jest liczbą całkowitą")
+                };
                 let i32_type = llvm.int_type(32);
                 let exponent = llvm.int_cast(right, i32_type, exponent_type.signed);
-                llvm.call_intrinsic("llvm.powi", &[llvm.type_of(left), i32_type], &[left, exponent])
+                llvm.call_intrinsic(
+                    "llvm.powi",
+                    &[llvm.type_of(left), i32_type],
+                    &[left, exponent],
+                )
             }
             BinaryOp::Equal => compare(LLVMRealOEQ),
             BinaryOp::NotEqual => compare(LLVMRealUNE),
@@ -495,7 +592,9 @@ impl FunctionGen<'_, '_> {
     fn str_byte(&mut self, text: Value, index: Value) -> Value {
         let index = self.index_to_i64(index);
         let length = self.llvm().extract_value(text, STR_LENGTH);
-        let in_bounds = self.llvm().int_compare(IntPredicate::LLVMIntULT, index, length);
+        let in_bounds = self
+            .llvm()
+            .int_compare(IntPredicate::LLVMIntULT, index, length);
         self.assert(in_bounds, "string index out of bounds");
         let llvm = self.llvm();
         let bytes = llvm.extract_value(text, STR_POINTER);
@@ -539,16 +638,32 @@ impl FunctionGen<'_, '_> {
 
         llvm.position_at_end(compare_block);
         let pointer = llvm.pointer_type();
-        let memcmp_type = llvm.function_type(llvm.int_type(32), &[pointer, pointer, llvm.int_type(64)], false);
-        let memcmp = llvm.get_function("memcmp").unwrap_or_else(|| llvm.add_function("memcmp", memcmp_type));
+        let memcmp_type = llvm.function_type(
+            llvm.int_type(32),
+            &[pointer, pointer, llvm.int_type(64)],
+            false,
+        );
+        let memcmp = llvm
+            .get_function("memcmp")
+            .unwrap_or_else(|| llvm.add_function("memcmp", memcmp_type));
         let left_bytes = llvm.extract_value(left, STR_POINTER);
         let right_bytes = llvm.extract_value(right, STR_POINTER);
         let difference = llvm.call(memcmp_type, memcmp, &[left_bytes, right_bytes, left_length]);
-        let same_bytes = llvm.int_compare(IntPredicate::LLVMIntEQ, difference, llvm.const_int(llvm.int_type(32), 0));
+        let same_bytes = llvm.int_compare(
+            IntPredicate::LLVMIntEQ,
+            difference,
+            llvm.const_int(llvm.int_type(32), 0),
+        );
         llvm.branch(end_block);
 
         llvm.position_at_end(end_block);
-        llvm.phi(llvm.bool_type(), &[(llvm.const_bool(false), start_block), (same_bytes, compare_block)])
+        llvm.phi(
+            llvm.bool_type(),
+            &[
+                (llvm.const_bool(false), start_block),
+                (same_bytes, compare_block),
+            ],
+        )
     }
 
     // ---------- `as` ----------
@@ -564,11 +679,17 @@ impl FunctionGen<'_, '_> {
             (Type::Float(_), Type::Float(_)) => llvm.float_cast(value, target),
             // Liczby spoza zakresu są przycinane do min/max, NaN daje 0 (bez niezdefiniowanego zachowania).
             (Type::Float(_), Type::Int(int)) => {
-                let name = if int.signed { "llvm.fptosi.sat" } else { "llvm.fptoui.sat" };
+                let name = if int.signed {
+                    "llvm.fptosi.sat"
+                } else {
+                    "llvm.fptoui.sat"
+                };
                 llvm.call_intrinsic(name, &[target, llvm.type_of(value)], &[value])
             }
             (Type::Bool, _) => llvm.zero_extend(value, target),
-            (Type::Char, Type::Int(_)) | (Type::Int(_), Type::Char) => llvm.int_cast(value, target, false),
+            (Type::Char, Type::Int(_)) | (Type::Int(_), Type::Char) => {
+                llvm.int_cast(value, target, false)
+            }
             _ => unreachable!("niedozwolona konwersja {from:?} -> {to:?}"),
         }
     }
@@ -585,7 +706,12 @@ impl FunctionGen<'_, '_> {
     }
 
     /// Pętla `for index in 0..count` (licznik `i64`) z ciałem generowanym przez `body`.
-    pub fn count_loop(&mut self, count: u64, name: &str, mut body: impl FnMut(&mut Self, Value) -> Option<()>) {
+    pub fn count_loop(
+        &mut self,
+        count: u64,
+        name: &str,
+        mut body: impl FnMut(&mut Self, Value) -> Option<()>,
+    ) {
         let i64_type = self.llvm().int_type(64);
         let counter = self.temporary(i64_type, &format!("{name}.index"));
         self.llvm().store(self.llvm().const_i64(0), counter);
@@ -598,12 +724,21 @@ impl FunctionGen<'_, '_> {
 
         self.llvm().position_at_end(check_block);
         let index = self.llvm().load(i64_type, counter);
-        let more = self.llvm().int_compare(IntPredicate::LLVMIntULT, index, self.llvm().const_i64(count as i64));
+        let more = self.llvm().int_compare(
+            IntPredicate::LLVMIntULT,
+            index,
+            self.llvm().const_i64(count as i64),
+        );
         self.llvm().conditional_branch(more, body_block, end_block);
 
         self.llvm().position_at_end(body_block);
         let (scope_depth, temporaries_depth) = (self.scope_depth(), self.temporaries_depth());
-        self.loops.push(crate::function::Loop { continue_to: next_block, break_to: end_block, scope_depth, temporaries_depth });
+        self.loops.push(crate::function::Loop {
+            continue_to: next_block,
+            break_to: end_block,
+            scope_depth,
+            temporaries_depth,
+        });
         let finished = body(self, index);
         self.loops.pop();
         if finished.is_some() {
@@ -626,20 +761,31 @@ impl FunctionGen<'_, '_> {
             let list_type = self.module.types.list_type(self.llvm());
             let element_type = self.ty(element);
             let llvm = self.llvm();
-            let length = llvm.load(llvm.int_type(64), llvm.struct_field_pointer(list_type, array, LIST_LENGTH));
+            let length = llvm.load(
+                llvm.int_type(64),
+                llvm.struct_field_pointer(list_type, array, LIST_LENGTH),
+            );
             let in_bounds = llvm.int_compare(IntPredicate::LLVMIntULT, index, length);
             self.assert(in_bounds, "list index out of bounds");
             let llvm = self.llvm();
-            let data = llvm.load(llvm.pointer_type(), llvm.struct_field_pointer(list_type, array, LIST_DATA));
+            let data = llvm.load(
+                llvm.pointer_type(),
+                llvm.struct_field_pointer(list_type, array, LIST_DATA),
+            );
             return llvm.array_element_pointer_raw(element_type, data, index);
         }
-        let Type::Array(_, length) = array_ty else { unreachable!("indeksowanie tylko tablic i list") };
+        let Type::Array(_, length) = array_ty else {
+            unreachable!("indeksowanie tylko tablic i list")
+        };
         let index = self.index_to_i64(index);
         let length = self.llvm().const_i64(*length as i64);
         // Porównanie bez znaku łapie też indeksy ujemne (stają się bardzo duże).
-        let in_bounds = self.llvm().int_compare(IntPredicate::LLVMIntULT, index, length);
+        let in_bounds = self
+            .llvm()
+            .int_compare(IntPredicate::LLVMIntULT, index, length);
         self.assert(in_bounds, "index out of bounds");
-        self.llvm().array_element_pointer(self.ty(array_ty), array, index)
+        self.llvm()
+            .array_element_pointer(self.ty(array_ty), array, index)
     }
 
     /// Indeks dowolnego typu całkowitego jako `i64`. Węższe typy rozszerzamy znakiem,
@@ -666,7 +812,10 @@ impl FunctionGen<'_, '_> {
             }
             ExprKind::Field { object, index } if is_place(object) => {
                 let base = self.expr_pointer(object)?;
-                Some(self.llvm().struct_field_pointer(self.ty(&object.ty), base, *index as u32))
+                Some(
+                    self.llvm()
+                        .struct_field_pointer(self.ty(&object.ty), base, *index as u32),
+                )
             }
             ExprKind::Index { array, index } => {
                 let base = self.expr_pointer(array)?;
@@ -694,7 +843,8 @@ impl FunctionGen<'_, '_> {
         }
         let ty = self.ty(&expr.ty);
         if is_zero(expr) {
-            self.llvm().zero_memory(destination, self.llvm().size_of(ty));
+            self.llvm()
+                .zero_memory(destination, self.llvm().size_of(ty));
             return Some(());
         }
         match &expr.kind {
@@ -707,25 +857,36 @@ impl FunctionGen<'_, '_> {
             }
             ExprKind::Struct { fields, .. } => {
                 for (index, field) in fields.iter().enumerate() {
-                    let pointer = self.llvm().struct_field_pointer(ty, destination, index as u32);
+                    let pointer = self
+                        .llvm()
+                        .struct_field_pointer(ty, destination, index as u32);
                     self.store_expr(field, pointer)?;
                 }
             }
-            ExprKind::ArrayRepeat { value, count } => self.fill_array(value, *count, ty, destination)?,
-            ExprKind::Variant { id, variant, fields } => {
+            ExprKind::ArrayRepeat { value, count } => {
+                self.fill_array(value, *count, ty, destination)?
+            }
+            ExprKind::Variant {
+                id,
+                variant,
+                fields,
+            } => {
                 let variant_type = self.module.types.enum_layout(*id).variants[*variant];
                 let llvm = self.llvm();
                 let tag = llvm.const_int(llvm.int_type(32), *variant as u128);
                 llvm.store(tag, llvm.struct_field_pointer(ty, destination, ENUM_TAG));
                 let payload = llvm.struct_field_pointer(ty, destination, ENUM_PAYLOAD);
                 for (index, field) in fields.iter().enumerate() {
-                    let pointer = self.llvm().struct_field_pointer(variant_type, payload, index as u32);
+                    let pointer =
+                        self.llvm()
+                            .struct_field_pointer(variant_type, payload, index as u32);
                     self.store_expr(field, pointer)?;
                 }
             }
             _ if is_place(expr) => {
                 let source = self.expr_pointer(expr)?;
-                self.llvm().copy_memory(destination, source, self.llvm().size_of(ty));
+                self.llvm()
+                    .copy_memory(destination, source, self.llvm().size_of(ty));
             }
             _ => {
                 let value = self.expr(expr)?;
@@ -736,15 +897,27 @@ impl FunctionGen<'_, '_> {
     }
 
     /// `[wartość; count]` w pamięci: wartość liczymy raz (do pierwszego elementu), potem kopiujemy.
-    fn fill_array(&mut self, value: &Expr, count: u64, array_type: crate::llvm::Type, destination: Value) -> Option<()> {
+    fn fill_array(
+        &mut self,
+        value: &Expr,
+        count: u64,
+        array_type: crate::llvm::Type,
+        destination: Value,
+    ) -> Option<()> {
         if count == 0 {
             return Some(());
         }
-        let first = self.llvm().array_element_pointer(array_type, destination, self.llvm().const_i64(0));
+        let first =
+            self.llvm()
+                .array_element_pointer(array_type, destination, self.llvm().const_i64(0));
         self.store_expr(value, first)?;
         let element_type = self.ty(&value.ty);
         let scalar = !is_aggregate(&value.ty);
-        let element = if scalar { Some(self.llvm().load(element_type, first)) } else { None };
+        let element = if scalar {
+            Some(self.llvm().load(element_type, first))
+        } else {
+            None
+        };
 
         self.count_loop(count - 1, "fill", |generator, index| {
             let llvm = generator.llvm();
@@ -764,7 +937,10 @@ impl FunctionGen<'_, '_> {
             PlaceKind::Local(local) => Some(self.locals[*local]),
             PlaceKind::Field { base, index } => {
                 let pointer = self.place_pointer(base)?;
-                Some(self.llvm().struct_field_pointer(self.ty(&base.ty), pointer, *index as u32))
+                Some(
+                    self.llvm()
+                        .struct_field_pointer(self.ty(&base.ty), pointer, *index as u32),
+                )
             }
             PlaceKind::Index { base, index } => {
                 let pointer = self.place_pointer(base)?;
@@ -822,7 +998,8 @@ impl FunctionGen<'_, '_> {
             PlaceKind::Local(local) if self.has_drop_flag(local) => self.drop_old_value(local),
             _ => self.module.drop_value(&target.ty, pointer),
         }
-        self.llvm().copy_memory(pointer, new_value, self.llvm().size_of(ty));
+        self.llvm()
+            .copy_memory(pointer, new_value, self.llvm().size_of(ty));
         if let PlaceKind::Local(local) = target.kind {
             self.set_alive(local, true);
         }
@@ -850,10 +1027,17 @@ impl FunctionGen<'_, '_> {
         for &text in &texts {
             let piece_length = llvm.extract_value(text, STR_LENGTH);
             let destination = llvm.byte_offset(buffer, offset);
-            llvm.copy_memory(destination, llvm.extract_value(text, STR_POINTER), piece_length);
+            llvm.copy_memory(
+                destination,
+                llvm.extract_value(text, STR_POINTER),
+                piece_length,
+            );
             offset = llvm.add(offset, piece_length);
         }
-        llvm.store(llvm.const_int(llvm.int_type(8), 0), llvm.byte_offset(buffer, length));
+        llvm.store(
+            llvm.const_int(llvm.int_type(8), 0),
+            llvm.byte_offset(buffer, length),
+        );
         let result = llvm.poison(self.module.types.str_type(llvm));
         let result = llvm.insert_value(result, buffer, STR_POINTER);
         Some(llvm.insert_value(result, length, STR_LENGTH))
@@ -863,7 +1047,9 @@ impl FunctionGen<'_, '_> {
 
     /// `[a, b, c]` jako lista: elementy w nowej pamięci z `malloc`.
     fn list_literal(&mut self, elements: &[Expr], ty: &Type) -> Option<Value> {
-        let Type::List(element) = ty else { unreachable!("literał listy ma typ listy") };
+        let Type::List(element) = ty else {
+            unreachable!("literał listy ma typ listy")
+        };
         let element_type = self.ty(element);
         let llvm = self.llvm();
         let count = llvm.const_i64(elements.len() as i64);
@@ -874,7 +1060,11 @@ impl FunctionGen<'_, '_> {
             self.module.allocate(size)
         };
         for (index, value) in elements.iter().enumerate() {
-            let pointer = self.llvm().array_element_pointer_raw(element_type, data, self.llvm().const_i64(index as i64));
+            let pointer = self.llvm().array_element_pointer_raw(
+                element_type,
+                data,
+                self.llvm().const_i64(index as i64),
+            );
             self.store_expr(value, pointer)?;
         }
         let llvm = self.llvm();
@@ -886,7 +1076,9 @@ impl FunctionGen<'_, '_> {
 
     /// `lista.push(x)`: gdy brakuje miejsca, pamięć rośnie dwa razy (co najmniej do 4 elementów).
     fn list_push(&mut self, list: &Expr, value: &Expr) -> Option<()> {
-        let Type::List(element) = &list.ty else { unreachable!("push na liście") };
+        let Type::List(element) = &list.ty else {
+            unreachable!("push na liście")
+        };
         let element_type = self.ty(element);
         // Wartość najpierw: może czytać tę samą listę (`l.push(l[0])`).
         let new_element = self.temporary(element_type, "push.value");
@@ -904,7 +1096,8 @@ impl FunctionGen<'_, '_> {
         let full = llvm.int_compare(IntPredicate::LLVMIntEQ, length, capacity);
         let grow_block = self.new_block("push.grow");
         let store_block = self.new_block("push.store");
-        self.llvm().conditional_branch(full, grow_block, store_block);
+        self.llvm()
+            .conditional_branch(full, grow_block, store_block);
 
         self.llvm().position_at_end(grow_block);
         let llvm = self.llvm();
@@ -913,7 +1106,11 @@ impl FunctionGen<'_, '_> {
         let new_capacity = llvm.select(small, llvm.const_i64(4), doubled);
         let bytes = llvm.mul(new_capacity, llvm.size_of(element_type));
         let old_data = llvm.load(llvm.pointer_type(), data_pointer);
-        let (realloc, realloc_type) = self.module.c_function("realloc", llvm.pointer_type(), &[llvm.pointer_type(), i64_type]);
+        let (realloc, realloc_type) = self.module.c_function(
+            "realloc",
+            llvm.pointer_type(),
+            &[llvm.pointer_type(), i64_type],
+        );
         let llvm = self.llvm();
         let new_data = llvm.call(realloc_type, realloc, &[old_data, bytes]);
         llvm.store(new_data, data_pointer);
@@ -931,7 +1128,9 @@ impl FunctionGen<'_, '_> {
 
     /// `lista.pop()`: ostatni element (przeniesiony z listy) albo `none`.
     fn list_pop(&mut self, list: &Expr, ty: &Type) -> Option<Value> {
-        let Type::List(element) = &list.ty else { unreachable!("pop na liście") };
+        let Type::List(element) = &list.ty else {
+            unreachable!("pop na liście")
+        };
         let element_type = self.ty(element);
         let optional_type = self.ty(ty);
         let list_pointer = self.expr_pointer(list)?;
@@ -950,15 +1149,31 @@ impl FunctionGen<'_, '_> {
         let llvm = self.llvm();
         let last = llvm.sub(length, llvm.const_i64(1));
         llvm.store(last, length_pointer);
-        let data = llvm.load(llvm.pointer_type(), llvm.struct_field_pointer(list_type, list_pointer, LIST_DATA));
-        let value = llvm.load(element_type, llvm.array_element_pointer_raw(element_type, data, last));
-        let some = llvm.insert_value(llvm.const_zero(optional_type), llvm.const_bool(true), OPTIONAL_PRESENT);
+        let data = llvm.load(
+            llvm.pointer_type(),
+            llvm.struct_field_pointer(list_type, list_pointer, LIST_DATA),
+        );
+        let value = llvm.load(
+            element_type,
+            llvm.array_element_pointer_raw(element_type, data, last),
+        );
+        let some = llvm.insert_value(
+            llvm.const_zero(optional_type),
+            llvm.const_bool(true),
+            OPTIONAL_PRESENT,
+        );
         let some = llvm.insert_value(some, value, OPTIONAL_VALUE);
         llvm.branch(end_block);
 
         self.llvm().position_at_end(end_block);
         let llvm = self.llvm();
-        Some(llvm.phi(optional_type, &[(llvm.const_zero(optional_type), empty_block), (some, take_block)]))
+        Some(llvm.phi(
+            optional_type,
+            &[
+                (llvm.const_zero(optional_type), empty_block),
+                (some, take_block),
+            ],
+        ))
     }
 }
 
@@ -984,7 +1199,10 @@ fn is_zero(expr: &Expr) -> bool {
         ExprKind::Char(value) => *value == '\0',
         ExprKind::Unit => true,
         ExprKind::ArrayRepeat { value, .. } => is_zero(value),
-        ExprKind::Array(elements) | ExprKind::Struct { fields: elements, .. } => elements.iter().all(is_zero),
+        ExprKind::Array(elements)
+        | ExprKind::Struct {
+            fields: elements, ..
+        } => elements.iter().all(is_zero),
         _ => false,
     }
 }

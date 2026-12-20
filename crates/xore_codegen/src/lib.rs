@@ -83,8 +83,15 @@ pub struct Linked {
 /// albo błąd w samym kompilatorze (niepoprawny IR).
 pub fn generate(program: &hir::Program, options: &Options) -> Result<Compilation, String> {
     let context = Context::new();
-    let position_independent = options.runtime == Runtime::Hosted;
-    let target = Target::new(options.target.as_deref(), options.optimization, position_independent)?;
+    // Kod zawsze jest relokowalny (PIC): programy systemowe to PIE, a `.elf` można połączyć
+    // pod dowolnym adresem (np. jądro w górnej połowie pamięci, 0xffffffff80000000).
+    // Możliwości procesora, na którym budujemy, używamy tylko w programach dla tego systemu:
+    // `.elf`/`.bin` uruchamia się na innej maszynie (albo w emulatorze).
+    let target = Target::new(
+        options.target.as_deref(),
+        options.optimization,
+        options.runtime == Runtime::Hosted,
+    )?;
 
     let mut units = Vec::new();
     {
@@ -92,23 +99,35 @@ pub fn generate(program: &hir::Program, options: &Options) -> Result<Compilation
         let types = Types::new(&scratch, program, &target.data_layout);
 
         for (id, info) in program.modules.iter().enumerate() {
-            let has_code = program.functions.iter().any(|function| function.module == id && function.body.is_some());
+            let has_code = program
+                .functions
+                .iter()
+                .any(|function| function.module == id && function.body.is_some());
             if !has_code || (!info.is_crate && !options.include_libraries) {
                 continue;
             }
             let name = info.path.join(".");
-            let mut module = module::ModuleGen::new(&context, &name, program, &types, options.runtime);
+            let mut module =
+                module::ModuleGen::new(&context, &name, program, &types, options.runtime);
             module.generate_module(id);
-            units.push(Unit { name, llvm: module.llvm });
+            units.push(Unit {
+                name,
+                llvm: module.llvm,
+            });
         }
 
         if let (true, Some(main)) = (options.with_entry, &program.entry) {
             let entry_modules = match options.runtime {
                 Runtime::Hosted => entry::hosted(&context, program, &types, main)?,
-                Runtime::Freestanding => entry::freestanding(&context, program, &types, main, &target)?,
+                Runtime::Freestanding => {
+                    entry::freestanding(&context, program, &types, main, &target)?
+                }
             };
             for llvm in entry_modules {
-                units.push(Unit { name: "xore.entry".to_string(), llvm });
+                units.push(Unit {
+                    name: "xore.entry".to_string(),
+                    llvm,
+                });
             }
         }
     }
@@ -116,10 +135,18 @@ pub fn generate(program: &hir::Program, options: &Options) -> Result<Compilation
     for unit in &units {
         target.configure(&unit.llvm);
         if let Err(message) = unit.llvm.verify() {
-            return Err(format!("internal compiler error: invalid LLVM IR in `{}`:\n{message}", unit.name));
+            return Err(format!(
+                "internal compiler error: invalid LLVM IR in `{}`:\n{message}",
+                unit.name
+            ));
         }
     }
-    Ok(Compilation { units, target, optimization: options.optimization, context })
+    Ok(Compilation {
+        units,
+        target,
+        optimization: options.optimization,
+        context,
+    })
 }
 
 impl Compilation {
@@ -129,12 +156,20 @@ impl Compilation {
 
     /// Zapisuje każdy moduł jako `<katalog>/<moduł>.xrb`.
     pub fn write_units(&self, directory: &Path) -> Result<Vec<PathBuf>, String> {
-        std::fs::create_dir_all(directory).map_err(|error| format!("cannot create `{}`: {error}", directory.display()))?;
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("cannot create `{}`: {error}", directory.display()))?;
         let mut written = Vec::new();
         for (index, unit) in self.units.iter().enumerate() {
             // Moduł punktu wejścia może być podzielony na kilka części.
-            let duplicates = self.units[..index].iter().filter(|other| other.name == unit.name).count();
-            let name = if duplicates == 0 { unit.name.clone() } else { format!("{}.{duplicates}", unit.name) };
+            let duplicates = self.units[..index]
+                .iter()
+                .filter(|other| other.name == unit.name)
+                .count();
+            let name = if duplicates == 0 {
+                unit.name.clone()
+            } else {
+                format!("{}.{duplicates}", unit.name)
+            };
             let path = directory.join(format!("{name}.xrb"));
             target::write_bitcode(&unit.llvm, &path)?;
             written.push(path);
@@ -145,29 +180,45 @@ impl Compilation {
     /// Łączy moduły (i gotowe pliki `.xrb`) w jeden. Dla programu (`executable`) wszystko poza
     /// punktem wejścia staje się wewnętrzne, dzięki czemu optymalizator usuwa nieużywany kod.
     pub fn link(self, prebuilt: &[PathBuf], executable: bool) -> Result<Linked, String> {
-        let Compilation { units, target, optimization, context } = self;
+        let Compilation {
+            units,
+            target,
+            optimization,
+            context,
+        } = self;
         let linked = Llvm::new(&context, "xore.linked");
         target.configure(&linked);
 
         for unit in units {
-            target::link_into(&linked, unit.llvm).map_err(|message| format!("{}: {message}", unit.name))?;
+            target::link_into(&linked, unit.llvm)
+                .map_err(|message| format!("{}: {message}", unit.name))?;
         }
         for path in prebuilt {
             let module = target::read_bitcode(&context, path)?;
             target.configure(&module);
-            target::link_into(&linked, module).map_err(|message| format!("{}: {message}", path.display()))?;
+            target::link_into(&linked, module)
+                .map_err(|message| format!("{}: {message}", path.display()))?;
         }
 
         if executable {
             for function in linked.functions() {
                 let name = linked.value_name(function);
-                if !linked.is_declaration(function) && !entry::EXPORTED_SYMBOLS.contains(&name.as_str()) {
+                if !linked.is_declaration(function)
+                    && !entry::EXPORTED_SYMBOLS.contains(&name.as_str())
+                {
                     linked.set_internal(function);
                 }
             }
         }
-        linked.verify().map_err(|message| format!("internal compiler error: invalid LLVM IR after linking:\n{message}"))?;
-        Ok(Linked { llvm: linked, target, optimization, _context: context })
+        linked.verify().map_err(|message| {
+            format!("internal compiler error: invalid LLVM IR after linking:\n{message}")
+        })?;
+        Ok(Linked {
+            llvm: linked,
+            target,
+            optimization,
+            _context: context,
+        })
     }
 }
 
@@ -189,7 +240,8 @@ impl Linked {
     }
 
     pub fn write_ir(&self, path: &Path) -> Result<(), String> {
-        std::fs::write(path, self.llvm.to_ir_text()).map_err(|error| format!("cannot write `{}`: {error}", path.display()))
+        std::fs::write(path, self.llvm.to_ir_text())
+            .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
     }
 
     pub fn target_triple(&self) -> &str {

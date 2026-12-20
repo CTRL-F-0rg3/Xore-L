@@ -23,11 +23,24 @@ use crate::types::{FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, Types};
 pub const FREESTANDING_START: &str = "xore.start";
 
 /// Symbole, które muszą zostać widoczne po połączeniu modułów (reszta staje się wewnętrzna).
-pub const EXPORTED_SYMBOLS: &[&str] = &["main", "_start", FREESTANDING_START, "memcpy", "memmove", "memset", "memcmp"];
+pub const EXPORTED_SYMBOLS: &[&str] = &[
+    "main",
+    "_start",
+    FREESTANDING_START,
+    "memcpy",
+    "memmove",
+    "memset",
+    "memcmp",
+];
 
 /// `int main(argc, argv)` dla programu uruchamianego przez system i funkcje,
 /// przez które `std::env` czyta argumenty programu.
-pub fn hosted(context: &Context, program: &hir::Program, types: &Types, entry: &hir::Entry) -> Result<Vec<Llvm>, String> {
+pub fn hosted(
+    context: &Context,
+    program: &hir::Program,
+    types: &Types,
+    entry: &hir::Entry,
+) -> Result<Vec<Llvm>, String> {
     let mut module = ModuleGen::new(context, "xore.entry", program, types, Runtime::Hosted);
     generate_start_function(&mut module, entry, "main");
     let runtime = target::parse_ir(context, "xore.runtime", RUNTIME_FUNCTIONS)?;
@@ -35,7 +48,13 @@ pub fn hosted(context: &Context, program: &hir::Program, types: &Types, entry: &
 }
 
 /// `_start` i pomocnicze funkcje pamięci dla programu bez systemu.
-pub fn freestanding(context: &Context, program: &hir::Program, types: &Types, entry: &hir::Entry, target: &Target) -> Result<Vec<Llvm>, String> {
+pub fn freestanding(
+    context: &Context,
+    program: &hir::Program,
+    types: &Types,
+    entry: &hir::Entry,
+    target: &Target,
+) -> Result<Vec<Llvm>, String> {
     let mut module = ModuleGen::new(context, "xore.entry", program, types, Runtime::Freestanding);
     generate_start_function(&mut module, entry, FREESTANDING_START);
     module.llvm.set_module_asm(&start_assembly(target)?);
@@ -54,7 +73,11 @@ fn generate_start_function(module: &mut ModuleGen, entry: &hir::Entry, name: &st
     let llvm = &module.llvm;
     let i32_type = llvm.int_type(32);
     let hosted = module.runtime == Runtime::Hosted;
-    let parameters = if hosted { vec![i32_type, llvm.pointer_type()] } else { Vec::new() };
+    let parameters = if hosted {
+        vec![i32_type, llvm.pointer_type()]
+    } else {
+        Vec::new()
+    };
     let function = llvm.add_function(name, llvm.function_type(i32_type, &parameters, false));
     llvm.position_at_end(llvm.append_block(function, "entry"));
 
@@ -89,12 +112,17 @@ fn generate_start_function(module: &mut ModuleGen, entry: &hir::Entry, name: &st
 
     // Błąd z `main`: z `std` wypisujemy go (`std::rt::main_failed`), bez `std` — kod 1.
     llvm.position_at_end(error_block);
-    let main_failed = program.lang.main_failed.filter(|_| module.runtime == Runtime::Hosted);
+    let main_failed = program
+        .lang
+        .main_failed
+        .filter(|_| module.runtime == Runtime::Hosted);
     match main_failed {
         Some(main_failed) => {
             let error = module.llvm.extract_value(result, FALLIBLE_ERROR);
             let handler = module.function_value(main_failed);
-            let handler_type = module.types.function(&module.llvm, &program.functions[main_failed]);
+            let handler_type = module
+                .types
+                .function(&module.llvm, &program.functions[main_failed]);
             let code = module.llvm.call(handler_type, handler, &[error]);
             module.llvm.ret(code);
         }
@@ -106,43 +134,60 @@ fn generate_start_function(module: &mut ModuleGen, entry: &hir::Entry, name: &st
 /// bez systemu zatrzymuje procesor w pętli.
 fn start_assembly(target: &Target) -> Result<String, String> {
     let call_and_exit = match (target.architecture(), target.is_linux()) {
-        (Architecture::X86_64, true) => "
+        (Architecture::X86_64, true) => {
+            "
     xorl %ebp, %ebp
     andq $-16, %rsp
     callq xore.start
     movl %eax, %edi
     movl $60, %eax
     syscall
-    hlt",
-        (Architecture::X86_64, false) => "
+    hlt"
+        }
+        (Architecture::X86_64, false) => {
+            "
     xorl %ebp, %ebp
     andq $-16, %rsp
     callq xore.start
 1:  hlt
-    jmp 1b",
-        (Architecture::AArch64, true) => "
+    jmp 1b"
+        }
+        (Architecture::AArch64, true) => {
+            "
     mov x29, #0
     mov x30, #0
     bl xore.start
     mov x8, #93
-    svc #0",
-        (Architecture::AArch64, false) => "
+    svc #0"
+        }
+        (Architecture::AArch64, false) => {
+            "
     bl xore.start
 1:  wfi
-    b 1b",
-        (Architecture::RiscV64, true) => "
+    b 1b"
+        }
+        (Architecture::RiscV64, true) => {
+            "
     call xore.start
     li a7, 93
-    ecall",
-        (Architecture::RiscV64, false) => "
+    ecall"
+        }
+        (Architecture::RiscV64, false) => {
+            "
     call xore.start
 1:  wfi
-    j 1b",
+    j 1b"
+        }
         (Architecture::Other, _) => {
-            return Err(format!("`.elf`/`.bin` output is not supported for `{}` yet", target.triple));
+            return Err(format!(
+                "`.elf`/`.bin` output is not supported for `{}` yet",
+                target.triple
+            ));
         }
     };
-    Ok(format!("    .text\n    .globl _start\n    .type _start, @function\n_start:{call_and_exit}\n"))
+    Ok(format!(
+        "    .text\n    .globl _start\n    .type _start, @function\n_start:{call_and_exit}\n"
+    ))
 }
 
 /// Funkcja zapamiętująca `argc` i `argv` (wywoływana na początku `main`).

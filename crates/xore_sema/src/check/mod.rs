@@ -16,7 +16,9 @@ use xore_diagnostics::{Diagnostic, E0300, E0301, E0310, E0405};
 use xore_span::Span;
 
 use crate::analyzer::{Analyzer, ConstState};
-use crate::hir::{self, Block, Expr, ExprKind, FunctionId, Local, LocalId, ModuleId, Ownership, ParamMode, Stmt};
+use crate::hir::{
+    self, Block, Expr, ExprKind, FunctionId, Local, LocalId, ModuleId, Ownership, ParamMode, Stmt,
+};
 use crate::types::Type;
 
 pub(crate) struct BodyChecker<'b, 'a> {
@@ -43,15 +45,31 @@ struct Scope {
 }
 
 impl<'b, 'a> BodyChecker<'b, 'a> {
-    pub fn new(analyzer: &'b mut Analyzer<'a>, module: ModuleId, function: Option<FunctionId>) -> Self {
+    pub fn new(
+        analyzer: &'b mut Analyzer<'a>,
+        module: ModuleId,
+        function: Option<FunctionId>,
+    ) -> Self {
         let self_type = function.and_then(|id| analyzer.function_info[id].self_type.clone());
-        BodyChecker { analyzer, module, function, self_type, locals: Vec::new(), scopes: vec![Scope::default()], loop_depth: 0 }
+        BodyChecker {
+            analyzer,
+            module,
+            function,
+            self_type,
+            locals: Vec::new(),
+            scopes: vec![Scope::default()],
+            loop_depth: 0,
+        }
     }
 
     // ---------- funkcje ----------
 
     /// Sprawdza ciało funkcji. `None` dla deklaracji bez ciała (`extern fn`, nagłówki).
-    pub fn check_function(analyzer: &'b mut Analyzer<'a>, id: FunctionId, is_declaration: bool) -> Option<hir::Body> {
+    pub fn check_function(
+        analyzer: &'b mut Analyzer<'a>,
+        id: FunctionId,
+        is_declaration: bool,
+    ) -> Option<hir::Body> {
         let info = &analyzer.function_info[id];
         let (function, module) = (info.ast, info.module);
         if is_declaration || analyzer.functions[id].is_extern {
@@ -67,7 +85,11 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         Some(body)
     }
 
-    fn check_single(mut self, id: FunctionId, definition: &ast::FunctionDefinition) -> Option<hir::Body> {
+    fn check_single(
+        mut self,
+        id: FunctionId,
+        definition: &ast::FunctionDefinition,
+    ) -> Option<hir::Body> {
         let body = match &definition.body {
             ast::FunctionBody::None => return None,
             ast::FunctionBody::Block(block) => Some(block),
@@ -103,8 +125,16 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                     let condition = self.check_condition(condition);
                     let then_block = self.check_block(body, Some(&Type::Unit));
                     let span = condition.span;
-                    let guard = ExprKind::If { condition: Box::new(condition), then_block, else_block: None };
-                    statements.push(Stmt::Expr(Expr { kind: guard, ty: Type::Unit, span }));
+                    let guard = ExprKind::If {
+                        condition: Box::new(condition),
+                        then_block,
+                        else_block: None,
+                    };
+                    statements.push(Stmt::Expr(Expr {
+                        kind: guard,
+                        ty: Type::Unit,
+                        span,
+                    }));
                 }
                 ast::HeaderClause::Requires(condition) => {
                     let condition = self.check_condition(condition);
@@ -114,14 +144,26 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                         condition: Box::new(condition),
                         message: format!("`requires` of `{name}` failed"),
                     };
-                    statements.push(Stmt::Expr(Expr { kind: assert, ty: Type::Unit, span }));
+                    statements.push(Stmt::Expr(Expr {
+                        kind: assert,
+                        ty: Type::Unit,
+                        span,
+                    }));
                 }
-                ast::HeaderClause::Ensures(condition) => ensures = Some(self.check_ensures(id, condition)),
-                ast::HeaderClause::WhereValue { name, ty, value, otherwise } => {
+                ast::HeaderClause::Ensures(condition) => {
+                    ensures = Some(self.check_ensures(id, condition))
+                }
+                ast::HeaderClause::WhereValue {
+                    name,
+                    ty,
+                    value,
+                    otherwise,
+                } => {
                     statements.push(self.check_where(name, ty, value, otherwise.as_ref()));
                 }
                 ast::HeaderClause::WhereBound { parameter, .. } => {
-                    self.analyzer.unsupported(parameter.span, "type bounds (generics)");
+                    self.analyzer
+                        .unsupported(parameter.span, "type bounds (generics)");
                 }
             }
         }
@@ -132,7 +174,11 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                 let block = self.check_block(block, Some(&returns));
                 self.require_body_type(&block, &returns, definition);
                 let span = block_span(definition);
-                Expr { ty: block.ty.clone(), kind: ExprKind::Block(block), span }
+                Expr {
+                    ty: block.ty.clone(),
+                    kind: ExprKind::Block(block),
+                    span,
+                }
             }
             (None, ast::FunctionBody::Expr(expr)) => self.check_expected(expr, &returns),
             _ => unreachable!("FunctionBody::None obsłużone wyżej"),
@@ -140,27 +186,51 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
 
         // Parametry `own` i zmienne z `where` są w zakresie całej funkcji.
         let drops = self.drops_of(&self.scopes[0]);
-        let block = Block { ty: body_expr.ty.clone(), statements, tail: Some(Box::new(body_expr)), drops };
-        Some(hir::Body { locals: self.locals, parameters, block, ensures })
+        let block = Block {
+            ty: body_expr.ty.clone(),
+            statements,
+            tail: Some(Box::new(body_expr)),
+            drops,
+        };
+        Some(hir::Body {
+            locals: self.locals,
+            parameters,
+            block,
+            ensures,
+        })
     }
 
     /// Wartość ciała funkcji musi mieć typ wyniku (albo funkcja musi z niego wyjść wcześniej).
-    fn require_body_type(&mut self, block: &Block, returns: &Type, definition: &ast::FunctionDefinition) {
+    fn require_body_type(
+        &mut self,
+        block: &Block,
+        returns: &Type,
+        definition: &ast::FunctionDefinition,
+    ) {
         if block.ty.fits(returns) {
             return;
         }
         let expected = self.analyzer.type_name(returns);
         let found = self.analyzer.type_name(&block.ty);
-        let ast::FunctionBody::Block(ast_block) = &definition.body else { return };
+        let ast::FunctionBody::Block(ast_block) = &definition.body else {
+            return;
+        };
         let span = match &ast_block.tail {
             Some(tail) => tail.span,
-            None => Span { start: ast_block.span.end - 1, ..ast_block.span },
+            None => Span {
+                start: ast_block.span.end - 1,
+                ..ast_block.span
+            },
         };
         let mut error = Diagnostic::error(&E0300, span)
             .label(format!("expected `{expected}`, found `{found}`"))
-            .secondary(definition.returns.ty.span, format!("`{expected}` because of the return type"));
+            .secondary(
+                definition.returns.ty.span,
+                format!("`{expected}` because of the return type"),
+            );
         if ast_block.tail.is_none() && *returns != Type::Unit {
-            error = error.help("the last expression of the block is its value; remove the `;` after it");
+            error = error
+                .help("the last expression of the block is its value; remove the `;` after it");
         }
         self.analyzer.report(error);
     }
@@ -170,7 +240,9 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         let returns = self.analyzer.functions[id].returns.clone();
         self.push_scope();
         let (name, body) = match &condition.kind {
-            ast::ExprKind::Closure { parameters, body, .. } if parameters.len() == 1 => {
+            ast::ExprKind::Closure {
+                parameters, body, ..
+            } if parameters.len() == 1 => {
                 let name = match &parameters[0].pattern.kind {
                     ast::PatternKind::Binding { name, .. } => name.name.clone(),
                     _ => "_".to_string(),
@@ -186,7 +258,13 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
     }
 
     /// `where nazwa : Typ = wartość [else { ... }]`
-    fn check_where(&mut self, name: &ast::Ident, ty: &ast::Type, value: &ast::Expr, otherwise: Option<&ast::Block>) -> Stmt {
+    fn check_where(
+        &mut self,
+        name: &ast::Ident,
+        ty: &ast::Type,
+        value: &ast::Expr,
+        otherwise: Option<&ast::Block>,
+    ) -> Stmt {
         let ty = self.resolve_type(ty);
 
         let Some(otherwise) = otherwise else {
@@ -199,7 +277,10 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         let checked = self.check_expr(value, None);
         let otherwise_block = self.check_block(otherwise, None);
         if !matches!(otherwise_block.ty, Type::Never | Type::Error) {
-            let span = Span { start: otherwise.span.end - 1, ..otherwise.span };
+            let span = Span {
+                start: otherwise.span.end - 1,
+                ..otherwise.span
+            };
             let error = Diagnostic::error(&E0405, span)
                 .label("this block can finish normally")
                 .help("end it with `return ...;` or `fail ...;`");
@@ -209,11 +290,18 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         match &checked.ty {
             Type::Fallible(inner, _) | Type::Optional(inner) if inner.fits(&ty) => {
                 let local = self.declare_local(&name.name, ty, false, name.span);
-                Stmt::LetElse { local, value: checked, otherwise: otherwise_block }
+                Stmt::LetElse {
+                    local,
+                    value: checked,
+                    otherwise: otherwise_block,
+                }
             }
             Type::Error => {
                 let local = self.declare_local(&name.name, ty, false, name.span);
-                Stmt::Let { local, value: checked }
+                Stmt::Let {
+                    local,
+                    value: checked,
+                }
             }
             other => {
                 let found = self.analyzer.type_name(other);
@@ -223,7 +311,10 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                     .note("`where ... else` handles errors; without `else` write `where x : T = value`");
                 self.analyzer.report(error);
                 let local = self.declare_local(&name.name, ty, false, name.span);
-                Stmt::Let { local, value: checked }
+                Stmt::Let {
+                    local,
+                    value: checked,
+                }
             }
         }
     }
@@ -242,30 +333,67 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         let scrutinees: Vec<Expr> = parameters
             .iter()
             .zip(&types)
-            .map(|(&local, ty)| Expr { kind: ExprKind::Local(local), ty: ty.clone(), span })
+            .map(|(&local, ty)| Expr {
+                kind: ExprKind::Local(local),
+                ty: ty.clone(),
+                span,
+            })
             .collect();
 
         let mut arms = Vec::new();
-        for clause in clauses.iter().filter(|clause| clause.parameters.len() == types.len()) {
+        for clause in clauses
+            .iter()
+            .filter(|clause| clause.parameters.len() == types.len())
+        {
             self.push_scope();
-            let patterns: Vec<hir::Pattern> =
-                clause.parameters.iter().zip(&types).map(|(parameter, ty)| self.check_pattern(&parameter.pattern, ty)).collect();
+            let patterns: Vec<hir::Pattern> = clause
+                .parameters
+                .iter()
+                .zip(&types)
+                .map(|(parameter, ty)| self.check_pattern(&parameter.pattern, ty))
+                .collect();
             let body = match &clause.body {
                 ast::FunctionBody::Expr(expr) => self.check_expected(expr, &returns),
                 ast::FunctionBody::Block(block) => {
                     let block = self.check_block(block, Some(&returns));
-                    Expr { ty: block.ty.clone(), kind: ExprKind::Block(block), span: clause.span }
+                    Expr {
+                        ty: block.ty.clone(),
+                        kind: ExprKind::Block(block),
+                        span: clause.span,
+                    }
                 }
-                ast::FunctionBody::None => Expr { kind: ExprKind::Unit, ty: Type::Error, span: clause.span },
+                ast::FunctionBody::None => Expr {
+                    kind: ExprKind::Unit,
+                    ty: Type::Error,
+                    span: clause.span,
+                },
             };
             self.pop_scope();
-            arms.push(hir::MatchArm { patterns, guard: None, body });
+            arms.push(hir::MatchArm {
+                patterns,
+                guard: None,
+                body,
+            });
         }
         self.require_exhaustive(&arms, &types, span);
 
-        let matched = Expr { kind: ExprKind::Match { scrutinees, arms }, ty: returns.clone(), span };
-        let block = Block { statements: Vec::new(), tail: Some(Box::new(matched)), ty: returns, drops: Vec::new() };
-        hir::Body { locals: self.locals, parameters, block, ensures: None }
+        let matched = Expr {
+            kind: ExprKind::Match { scrutinees, arms },
+            ty: returns.clone(),
+            span,
+        };
+        let block = Block {
+            statements: Vec::new(),
+            tail: Some(Box::new(matched)),
+            ty: returns,
+            drops: Vec::new(),
+        };
+        hir::Body {
+            locals: self.locals,
+            parameters,
+            block,
+            ensures: None,
+        }
     }
 
     // ---------- stałe ----------
@@ -276,7 +404,8 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             ConstState::Done => return,
             ConstState::Checking => {
                 let span = analyzer.consts[id].ast.name.span;
-                let error = Diagnostic::error(&E0300, span).label("this constant depends on itself");
+                let error =
+                    Diagnostic::error(&E0300, span).label("this constant depends on itself");
                 analyzer.report(error);
                 return;
             }
@@ -289,7 +418,11 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         let ty = match &constant.ty {
             Some(ty) => checker.resolve_type(ty),
             None => {
-                checker.report_missing_type(constant.name.span, &constant.name.name, &constant.value);
+                checker.report_missing_type(
+                    constant.name.span,
+                    &constant.name.name,
+                    &constant.value,
+                );
                 Type::Error
             }
         };
@@ -316,7 +449,10 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             }
         }
 
-        let tail = block.tail.as_ref().map(|tail| Box::new(self.check_expr(tail, expected)));
+        let tail = block
+            .tail
+            .as_ref()
+            .map(|tail| Box::new(self.check_expr(tail, expected)));
         let drops = self.pop_scope();
 
         let ty = match &tail {
@@ -324,7 +460,12 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             Some(tail) => tail.ty.clone(),
             None => Type::Unit,
         };
-        Block { statements, tail, ty, drops }
+        Block {
+            statements,
+            tail,
+            ty,
+            drops,
+        }
     }
 
     fn check_statement(&mut self, statement: &ast::Stmt) -> Option<Stmt> {
@@ -334,7 +475,11 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                 let ty = match &constant.ty {
                     Some(ty) => self.resolve_type(ty),
                     None => {
-                        self.report_missing_type(constant.name.span, &constant.name.name, &constant.value);
+                        self.report_missing_type(
+                            constant.name.span,
+                            &constant.name.name,
+                            &constant.value,
+                        );
                         Type::Error
                     }
                 };
@@ -342,7 +487,12 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
                 let local = self.declare_local(&constant.name.name, ty, false, constant.name.span);
                 Some(Stmt::Let { local, value })
             }
-            ast::StmtKind::Assign { target, op, value } => Some(Stmt::Expr(self.check_assign(target, *op, value, statement.span))),
+            ast::StmtKind::Assign { target, op, value } => Some(Stmt::Expr(self.check_assign(
+                target,
+                *op,
+                value,
+                statement.span,
+            ))),
             ast::StmtKind::Expr(expr) => {
                 let checked = self.check_expr(expr, None);
                 if let Type::Fallible(..) = checked.ty {
@@ -361,7 +511,8 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             ast::PatternKind::Binding { name, .. } => (name.name.clone(), name.span),
             ast::PatternKind::Wildcard => ("_".to_string(), binding.pattern.span),
             _ => {
-                self.analyzer.unsupported(binding.pattern.span, "destructuring patterns in `let`");
+                self.analyzer
+                    .unsupported(binding.pattern.span, "destructuring patterns in `let`");
                 ("_".to_string(), binding.pattern.span)
             }
         };
@@ -379,7 +530,11 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             }
         };
 
-        let mutable = binding.mutable || matches!(binding.pattern.kind, ast::PatternKind::Binding { mutable: true, .. });
+        let mutable = binding.mutable
+            || matches!(
+                binding.pattern.kind,
+                ast::PatternKind::Binding { mutable: true, .. }
+            );
         let local = self.declare_local(&name, ty, mutable, span);
         Stmt::Let { local, value }
     }
@@ -410,7 +565,10 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
 
     /// Zamyka zakres i zwraca zmienne, które trzeba na jego końcu zwolnić.
     pub fn pop_scope(&mut self) -> Vec<LocalId> {
-        let scope = self.scopes.pop().expect("push_scope i pop_scope idą parami");
+        let scope = self
+            .scopes
+            .pop()
+            .expect("push_scope i pop_scope idą parami");
         self.drops_of(&scope)
     }
 
@@ -424,10 +582,24 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         self.declare_with_ownership(name, ty, mutable, Ownership::Borrowed)
     }
 
-    pub fn declare_with_ownership(&mut self, name: &str, ty: Type, mutable: bool, ownership: Ownership) -> LocalId {
+    pub fn declare_with_ownership(
+        &mut self,
+        name: &str,
+        ty: Type,
+        mutable: bool,
+        ownership: Ownership,
+    ) -> LocalId {
         let id = self.locals.len();
-        self.locals.push(Local { name: name.to_string(), ty, mutable, ownership });
-        let scope = self.scopes.last_mut().expect("zawsze jest co najmniej jeden zakres");
+        self.locals.push(Local {
+            name: name.to_string(),
+            ty,
+            mutable,
+            ownership,
+        });
+        let scope = self
+            .scopes
+            .last_mut()
+            .expect("zawsze jest co najmniej jeden zakres");
         if name != "_" {
             scope.names.insert(name.to_string(), id);
         }
@@ -441,17 +613,26 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
             .locals
             .iter()
             .copied()
-            .filter(|&local| self.locals[local].ownership == Ownership::Owned && self.analyzer.is_owned(&self.locals[local].ty))
+            .filter(|&local| {
+                self.locals[local].ownership == Ownership::Owned
+                    && self.analyzer.is_owned(&self.locals[local].ty)
+            })
             .collect()
     }
 
     pub fn lookup_local(&self, name: &str) -> Option<LocalId> {
-        self.scopes.iter().rev().find_map(|scope| scope.names.get(name).copied())
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.names.get(name).copied())
     }
 
     /// Nazwy zmiennych widocznych w tym miejscu (do podpowiedzi przy literówkach).
     pub fn visible_local_names(&self) -> Vec<String> {
-        self.scopes.iter().flat_map(|scope| scope.names.keys().cloned()).collect()
+        self.scopes
+            .iter()
+            .flat_map(|scope| scope.names.keys().cloned())
+            .collect()
     }
 
     pub fn resolve_type(&mut self, ty: &ast::Type) -> Type {
@@ -477,24 +658,34 @@ impl<'b, 'a> BodyChecker<'b, 'a> {
         let found_name = self.analyzer.type_name(&expr.ty);
 
         let error = match (&expr.ty, expected) {
-            (Type::Fallible(inner, _), _) if inner.fits(expected) => Diagnostic::error(&E0310, expr.span)
-                .label(format!("this can fail: it is `{found_name}`, not `{expected_name}`"))
-                .help("pass the error on with `?`, or give a fallback value with `catch`"),
+            (Type::Fallible(inner, _), _) if inner.fits(expected) => {
+                Diagnostic::error(&E0310, expr.span)
+                    .label(format!(
+                        "this can fail: it is `{found_name}`, not `{expected_name}`"
+                    ))
+                    .help("pass the error on with `?`, or give a fallback value with `catch`")
+            }
             (Type::Int(_), Type::Float(_)) if matches!(expr.kind, ExprKind::Int(_)) => {
                 Diagnostic::error(&E0300, expr.span)
                     .label(format!("expected `{expected_name}`, found an integer"))
                     .help("floating point literals need a decimal point, e.g. `1.0`")
             }
-            (from, to) if from.is_numeric() && to.is_numeric() => Diagnostic::error(&E0300, expr.span)
-                .label(format!("expected `{expected_name}`, found `{found_name}`"))
-                .help(format!("convert it explicitly: `... as {expected_name}`")),
+            (from, to) if from.is_numeric() && to.is_numeric() => {
+                Diagnostic::error(&E0300, expr.span)
+                    .label(format!("expected `{expected_name}`, found `{found_name}`"))
+                    .help(format!("convert it explicitly: `... as {expected_name}`"))
+            }
             (Type::Str, to) if to.is_numeric() => Diagnostic::error(&E0300, expr.span)
                 .label(format!("expected `{expected_name}`, found `{found_name}`"))
                 .note("text is never converted to a number implicitly"),
-            _ => Diagnostic::error(&E0300, expr.span).label(format!("expected `{expected_name}`, found `{found_name}`")),
+            _ => Diagnostic::error(&E0300, expr.span)
+                .label(format!("expected `{expected_name}`, found `{found_name}`")),
         };
         self.analyzer.report(error);
-        Expr { ty: Type::Error, ..expr }
+        Expr {
+            ty: Type::Error,
+            ..expr
+        }
     }
 
     /// Warunek `if`/`while`/`requires`: musi być `bool`.

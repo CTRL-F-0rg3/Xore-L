@@ -7,6 +7,7 @@
 //! xore explain <kod>        pełne wyjaśnienie błędu, np. `xore explain E0101`
 //! xore tokens <pliki...>    wypisuje tokeny (do sprawdzania leksera)
 //! xore ast <pliki...>       wypisuje drzewo składni (do sprawdzania parsera)
+//! xore modules <main.xore>  wypisuje moduły wczytane przez loader (do sprawdzania loadera)
 //! ```
 
 mod build;
@@ -55,6 +56,7 @@ fn main() -> ExitCode {
         Some("explain") => explain(rest),
         Some("tokens") => print_tokens(rest),
         Some("ast") => print_ast(rest),
+        Some("modules") => print_modules(rest),
         Some(other) => {
             eprintln!("unknown command `{other}`\n");
             print_usage();
@@ -64,7 +66,11 @@ fn main() -> ExitCode {
 }
 
 fn print_usage() {
-    println!("xore {} (LLVM {})", env!("CARGO_PKG_VERSION"), xore_codegen::llvm_version());
+    println!(
+        "xore {} (LLVM {})",
+        env!("CARGO_PKG_VERSION"),
+        xore_codegen::llvm_version()
+    );
     println!();
     println!("usage:");
     println!("  xore build <main.xore>   build a program (see `xore build --help`)");
@@ -73,12 +79,15 @@ fn print_usage() {
     println!("  xore explain <code>      explain an error code, e.g. `xore explain E0101`");
     println!("  xore tokens <files...>   print the tokens of each file");
     println!("  xore ast <files...>      print the syntax tree of each file");
+    println!("  xore modules <main.xore> print the modules a program loads");
 }
 
 // ---------- komendy ----------
 
 fn build(args: &[String]) -> ExitCode {
-    let Some(options) = parse_build_options(args) else { return ExitCode::FAILURE };
+    let Some(options) = parse_build_options(args) else {
+        return ExitCode::FAILURE;
+    };
     match build::build(&options) {
         Some(_) => ExitCode::SUCCESS,
         None => ExitCode::FAILURE,
@@ -87,13 +96,22 @@ fn build(args: &[String]) -> ExitCode {
 
 /// Buduje program i uruchamia go; kod wyjścia programu staje się kodem wyjścia `xore run`.
 fn run(args: &[String]) -> ExitCode {
-    let Some(mut options) = parse_build_options(args) else { return ExitCode::FAILURE };
+    let Some(mut options) = parse_build_options(args) else {
+        return ExitCode::FAILURE;
+    };
     options.emit = vec![options::Emit::Exe];
-    let Some(built) = build::build(&options) else { return ExitCode::FAILURE };
-    let Some(executable) = built.executable else { return ExitCode::FAILURE };
+    let Some(built) = build::build(&options) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(executable) = built.executable else {
+        return ExitCode::FAILURE;
+    };
 
     println!("{:>12} {}", "Running", executable.display());
-    match std::process::Command::new(&executable).args(&options.program_arguments).status() {
+    match std::process::Command::new(&executable)
+        .args(&options.program_arguments)
+        .status()
+    {
         Ok(status) => match status.code() {
             Some(code) => ExitCode::from(code as u8),
             None => {
@@ -125,7 +143,9 @@ fn parse_build_options(args: &[String]) -> Option<options::BuildOptions> {
 
 /// Lekser + parser dla każdego pliku i wypisanie błędów (bez budowania).
 fn check(paths: &[String]) -> ExitCode {
-    let Some(sources) = load_sources(paths) else { return ExitCode::FAILURE };
+    let Some(sources) = load_sources(paths) else {
+        return ExitCode::FAILURE;
+    };
 
     let mut errors = Vec::new();
     for file in sources.files() {
@@ -138,7 +158,10 @@ fn check(paths: &[String]) -> ExitCode {
     }
 
     if !errors.is_empty() {
-        eprint!("{}", renderer.render_summary(errors.len(), &target_name(paths)));
+        eprint!(
+            "{}",
+            renderer.render_summary(errors.len(), &target_name(paths))
+        );
         return ExitCode::FAILURE;
     }
     println!("    Checked {} file(s)", sources.files().len());
@@ -166,13 +189,17 @@ fn explain(args: &[String]) -> ExitCode {
     };
     let sources = SourceMap::new();
     let colors = std::io::IsTerminal::is_terminal(&std::io::stdout());
-    let renderer = Renderer::new(&sources).colors(colors).highlighter(&SyntaxHighlighter);
+    let renderer = Renderer::new(&sources)
+        .colors(colors)
+        .highlighter(&SyntaxHighlighter);
     print!("{}", renderer.render_explanation(error));
     ExitCode::SUCCESS
 }
 
 fn print_tokens(paths: &[String]) -> ExitCode {
-    let Some(sources) = load_sources(paths) else { return ExitCode::FAILURE };
+    let Some(sources) = load_sources(paths) else {
+        return ExitCode::FAILURE;
+    };
     let renderer = renderer(&sources);
     let mut failed = false;
 
@@ -181,18 +208,29 @@ fn print_tokens(paths: &[String]) -> ExitCode {
         for token in &output.tokens {
             let position = file.line_col(token.span.start);
             let text = &file.text[token.span.start as usize..token.span.end as usize];
-            println!("{:>5}:{:<4} {}", position.line, position.col, xore_lexer::dump(&token.kind, text));
+            println!(
+                "{:>5}:{:<4} {}",
+                position.line,
+                position.col,
+                xore_lexer::dump(&token.kind, text)
+            );
         }
         for error in &output.errors {
             eprint!("{}", renderer.render(error));
             failed = true;
         }
     }
-    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 fn print_ast(paths: &[String]) -> ExitCode {
-    let Some(sources) = load_sources(paths) else { return ExitCode::FAILURE };
+    let Some(sources) = load_sources(paths) else {
+        return ExitCode::FAILURE;
+    };
     let renderer = renderer(&sources);
     let mut failed = false;
 
@@ -204,7 +242,78 @@ fn print_ast(paths: &[String]) -> ExitCode {
             failed = true;
         }
     }
-    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Loader tak jak w `xore build` (program dla systemu, z `std`), a potem lista tego, co wczytał:
+///
+/// ```text
+/// library lib                                katalogi bibliotek, w kolejności szukania
+/// module app source crate main.xore          ścieżka modułu, rodzaj, pochodzenie, plik
+/// module std::io source library:std /.../lib/std/io.xro
+/// include app -> app::math                   `#included`: moduł dołączający -> nagłówek
+/// bitcode lib/json/lib.xrb                   gotowy kod bibliotek z samym nagłówkiem
+/// link -lgtk-4                              argumenty linkera z `lib.link` bibliotek
+/// ```
+///
+/// Błędy (także leksera i parsera) idą na stderr, jak w `xore build`.
+fn print_modules(args: &[String]) -> ExitCode {
+    let [input] = args else {
+        eprintln!("usage: xore modules <main.xore>");
+        return ExitCode::FAILURE;
+    };
+    let input = Path::new(input);
+    let name = build::file_stem(input);
+    let options = xore_loader::LoadOptions {
+        crate_name: name.clone(),
+        library_paths: build::library_paths(input),
+        implicit_modules: build::implicit_modules(true),
+    };
+    let mut sources = SourceMap::new();
+    let mut errors = Vec::new();
+    let Some(program) = xore_loader::load(input, &options, &mut sources, &mut errors) else {
+        return ExitCode::FAILURE;
+    };
+
+    for directory in &options.library_paths {
+        println!("library {}", directory.display());
+    }
+    for module in &program.modules {
+        let kind = match module.kind {
+            xore_loader::ModuleKind::Source => "source",
+            xore_loader::ModuleKind::Header => "header",
+        };
+        let origin = match &module.origin {
+            xore_loader::Origin::Crate => "crate".to_string(),
+            xore_loader::Origin::Library(library) => format!("library:{library}"),
+        };
+        let file = sources.get(module.file).path.display();
+        println!("module {} {kind} {origin} {file}", module.path.join("::"));
+    }
+    for &(includer, header) in &program.includes {
+        let path = |index: usize| program.modules[index].path.join("::");
+        println!("include {} -> {}", path(includer), path(header));
+    }
+    for bitcode in &program.prebuilt_bitcode {
+        println!("bitcode {}", bitcode.display());
+    }
+    for argument in &program.link_arguments {
+        println!("link {argument}");
+    }
+
+    if errors.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let renderer = renderer(&sources);
+    for error in &errors {
+        eprint!("{}", renderer.render(error));
+    }
+    eprint!("{}", renderer.render_summary(errors.len(), &name));
+    ExitCode::FAILURE
 }
 
 // ---------- pomocnicze ----------
@@ -251,5 +360,8 @@ fn target_name(paths: &[String]) -> String {
     paths
         .first()
         .and_then(|path| Path::new(path).file_stem())
-        .map_or_else(|| "program".to_string(), |stem| stem.to_string_lossy().into_owned())
+        .map_or_else(
+            || "program".to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        )
 }

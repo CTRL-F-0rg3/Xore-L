@@ -197,7 +197,12 @@ pub enum HeaderClause {
     /// `ensures (|wynik| warunek)` — warunek na wyjściu.
     Ensures(Expr),
     /// `where nazwa : Typ = wartość [else { ... }]`
-    WhereValue { name: Ident, ty: Type, value: Expr, otherwise: Option<Block> },
+    WhereValue {
+        name: Ident,
+        ty: Type,
+        value: Expr,
+        otherwise: Option<Block>,
+    },
     /// `where T : Ord + Eq`
     WhereBound { parameter: Ident, bounds: Vec<Path> },
 }
@@ -281,4 +286,3 @@ pub struct Const {
     pub ty: Option<Type>,
     pub value: Expr,
 }
-

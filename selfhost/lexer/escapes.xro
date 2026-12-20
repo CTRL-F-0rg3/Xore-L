@@ -121,3 +121,26 @@ impl Unescaper {
         escape.value
     }
 }
+
+// Cały tekst napisu z kodu z rozwiniętymi sekwencjami ucieczki (`\"`, `\n`, `\u{...}`).
+// Napis bez `\` jest zwracany bez kopiowania.
+// Ograniczenie: znak `\0` znika (napisy budujemy przez `f"..."`, a te kończą się na zerze).
+public fn unescape(raw : str) -> str {
+    let mut has_escape : bool = false;
+    for index in 0..raw.len() {
+        if raw[index] == '\\' as u8 {
+            has_escape = true;
+            break;
+        }
+    }
+    if not has_escape {
+        return raw;
+    }
+    let mut result : str = "";
+    let mut characters : Unescaper = Unescaper::new(raw);
+    while characters.has_more() {
+        let character : char = characters.next_char();
+        result = f"{result}{character}";
+    }
+    result
+}

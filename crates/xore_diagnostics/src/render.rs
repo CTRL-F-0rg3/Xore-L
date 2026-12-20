@@ -20,7 +20,7 @@ use xore_span::{SourceFile, SourceMap};
 
 use crate::diagnostic::{Diagnostic, Label};
 use crate::highlight::Highlighter;
-use crate::style::{syntax_palette, Painter, Style};
+use crate::style::{Painter, Style, syntax_palette};
 
 /// Najmniejsza szerokość kolumny z numerami linii, żeby `-->` i `=` miały gdzie się zmieścić.
 const MIN_GUTTER_WIDTH: usize = 3;
@@ -34,7 +34,11 @@ pub struct Renderer<'a> {
 impl<'a> Renderer<'a> {
     /// Renderer bez kolorów. Kolory włącza `colors(true)`.
     pub fn new(sources: &'a SourceMap) -> Self {
-        Renderer { sources, painter: Painter { enabled: false }, highlighter: None }
+        Renderer {
+            sources,
+            painter: Painter { enabled: false },
+            highlighter: None,
+        }
     }
 
     pub fn colors(mut self, enabled: bool) -> Self {
@@ -98,8 +102,12 @@ impl<'a> Renderer<'a> {
 
     /// `error[E0101]: missing semicolon`
     fn header(&self, diagnostic: &Diagnostic) -> String {
-        let mut out = self.painter.paint(&format!("error[{}]", diagnostic.code.code), Style::Error);
-        out += &self.painter.paint(&format!(": {}", diagnostic.title()), Style::Bold);
+        let mut out = self
+            .painter
+            .paint(&format!("error[{}]", diagnostic.code.code), Style::Error);
+        out += &self
+            .painter
+            .paint(&format!(": {}", diagnostic.title()), Style::Bold);
         out += "\n";
         out
     }
@@ -110,10 +118,17 @@ impl<'a> Renderer<'a> {
         let indent = " ".repeat(width - 3);
         let equals = self.painter.paint("=", Style::Accent);
         for note in &diagnostic.notes {
-            out += &format!("{indent}{equals} {} {note}\n", self.painter.paint("note:", Style::Bold));
+            out += &format!(
+                "{indent}{equals} {} {note}\n",
+                self.painter.paint("note:", Style::Bold)
+            );
         }
         for help in &diagnostic.helps {
-            out += &format!("{indent}{equals} {} {}", self.painter.paint("help:", Style::Bold), help.message);
+            out += &format!(
+                "{indent}{equals} {} {}",
+                self.painter.paint("help:", Style::Bold),
+                help.message
+            );
             if let Some(code) = &help.code {
                 out += &format!(" {}", self.painter.paint(code, Style::Suggestion));
             }
@@ -145,13 +160,21 @@ impl<'a> Renderer<'a> {
 
     /// `     |`
     fn empty_gutter(&self, width: usize) -> String {
-        format!("{}{}\n", " ".repeat(width + 1), self.painter.paint("|", Style::Accent))
+        format!(
+            "{}{}\n",
+            " ".repeat(width + 1),
+            self.painter.paint("|", Style::Accent)
+        )
     }
 
     /// `  12> let x : i32 = 1;`
     fn source_line(&self, file: &SourceFile, line: usize, width: usize) -> String {
-        let number = self.painter.paint(&format!("{line:>width$}>"), Style::Accent);
-        let code = self.painter.paint_code(file.line_text(line), self.highlighter, syntax_palette);
+        let number = self
+            .painter
+            .paint(&format!("{line:>width$}>"), Style::Accent);
+        let code = self
+            .painter
+            .paint_code(file.line_text(line), self.highlighter, syntax_palette);
         format!("{number} {code}\n").replace(" \n", "\n")
     }
 
@@ -169,9 +192,19 @@ impl<'a> Renderer<'a> {
 
         // Podkreślamy tylko pierwszą linię zakresu, zawsze co najmniej jeden znak.
         let span_text = file.slice(label.span);
-        let underline_width = span_text.lines().next().unwrap_or("").chars().count().max(1);
+        let underline_width = span_text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .count()
+            .max(1);
 
-        let (marker, style) = if label.primary { ("^", Style::Error) } else { ("-", Style::Accent) };
+        let (marker, style) = if label.primary {
+            ("^", Style::Error)
+        } else {
+            ("-", Style::Accent)
+        };
         let mut marks = marker.repeat(underline_width);
         if !label.message.is_empty() {
             marks = format!("{marks} {}", label.message);
@@ -189,7 +222,11 @@ impl<'a> Renderer<'a> {
 /// Numery linii do pokazania: każda podkreślona linia oraz jedna linia przed nią i po niej.
 fn lines_to_show(diagnostic: &Diagnostic, file: &SourceFile) -> Vec<usize> {
     let mut lines = BTreeSet::new();
-    for label in diagnostic.labels.iter().filter(|label| label.span.file == file.id) {
+    for label in diagnostic
+        .labels
+        .iter()
+        .filter(|label| label.span.file == file.id)
+    {
         let line = file.line_col(label.span.start).line;
         lines.insert(line);
         if line > 1 {
@@ -203,7 +240,11 @@ fn lines_to_show(diagnostic: &Diagnostic, file: &SourceFile) -> Vec<usize> {
 }
 
 /// Podpisy w danej linii, od lewej do prawej.
-fn labels_on_line<'d>(diagnostic: &'d Diagnostic, file: &SourceFile, line: usize) -> Vec<&'d Label> {
+fn labels_on_line<'d>(
+    diagnostic: &'d Diagnostic,
+    file: &SourceFile,
+    line: usize,
+) -> Vec<&'d Label> {
     let mut labels: Vec<&Label> = diagnostic
         .labels
         .iter()

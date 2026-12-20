@@ -32,7 +32,9 @@ pub struct Context {
 
 impl Context {
     pub fn new() -> Self {
-        Context { raw: unsafe { LLVMContextCreate() } }
+        Context {
+            raw: unsafe { LLVMContextCreate() },
+        }
     }
 }
 
@@ -67,7 +69,11 @@ impl Llvm {
     /// Opakowuje istniejący moduł (np. wczytany z pliku `.xrb`).
     pub fn from_module(context: &Context, module: LLVMModuleRef) -> Self {
         let builder = unsafe { LLVMCreateBuilderInContext(context.raw) };
-        Llvm { context: context.raw, module, builder }
+        Llvm {
+            context: context.raw,
+            module,
+            builder,
+        }
     }
 
     /// Oddaje moduł (np. do połączenia z innym); po tym `Llvm` już go nie zwalnia.
@@ -90,8 +96,16 @@ impl Llvm {
         use llvm_sys::analysis::{LLVMVerifierFailureAction, LLVMVerifyModule};
         unsafe {
             let mut message = std::ptr::null_mut();
-            let failed = LLVMVerifyModule(self.module, LLVMVerifierFailureAction::LLVMReturnStatusAction, &mut message);
-            let text = if message.is_null() { String::new() } else { CStr::from_ptr(message).to_string_lossy().into_owned() };
+            let failed = LLVMVerifyModule(
+                self.module,
+                LLVMVerifierFailureAction::LLVMReturnStatusAction,
+                &mut message,
+            );
+            let text = if message.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(message).to_string_lossy().into_owned()
+            };
             if !message.is_null() {
                 LLVMDisposeMessage(message);
             }
@@ -168,7 +182,9 @@ impl Llvm {
     /// Struktura bez nazwy, np. `{ ptr, i64 }`.
     pub fn struct_type(&self, fields: &[Type]) -> Type {
         let mut fields = fields.to_vec();
-        unsafe { LLVMStructTypeInContext(self.context, fields.as_mut_ptr(), fields.len() as u32, 0) }
+        unsafe {
+            LLVMStructTypeInContext(self.context, fields.as_mut_ptr(), fields.len() as u32, 0)
+        }
     }
 
     /// Struktura z nazwą (np. `app.Point`); pola ustawia `set_struct_body`.
@@ -188,7 +204,14 @@ impl Llvm {
 
     pub fn function_type(&self, returns: Type, parameters: &[Type], variadic: bool) -> Type {
         let mut parameters = parameters.to_vec();
-        unsafe { LLVMFunctionType(returns, parameters.as_mut_ptr(), parameters.len() as u32, i32::from(variadic)) }
+        unsafe {
+            LLVMFunctionType(
+                returns,
+                parameters.as_mut_ptr(),
+                parameters.len() as u32,
+                i32::from(variadic),
+            )
+        }
     }
 
     pub fn type_of(&self, value: Value) -> Type {
@@ -246,13 +269,16 @@ impl Llvm {
 
     pub fn const_struct(&self, values: &[Value]) -> Value {
         let mut values = values.to_vec();
-        unsafe { LLVMConstStructInContext(self.context, values.as_mut_ptr(), values.len() as u32, 0) }
+        unsafe {
+            LLVMConstStructInContext(self.context, values.as_mut_ptr(), values.len() as u32, 0)
+        }
     }
 
     /// Prywatna stała globalna z bajtami napisu; LLVM dopisuje na końcu bajt zero.
     pub fn global_string(&self, text: &str) -> Value {
         unsafe {
-            let bytes = LLVMConstStringInContext2(self.context, text.as_ptr().cast(), text.len(), 0);
+            let bytes =
+                LLVMConstStringInContext2(self.context, text.as_ptr().cast(), text.len(), 0);
             let global = LLVMAddGlobal(self.module, self.type_of(bytes), c"str".as_ptr());
             LLVMSetInitializer(global, bytes);
             LLVMSetGlobalConstant(global, 1);
@@ -369,19 +395,51 @@ impl Llvm {
     /// Wskaźnik na element tablicy `[N x T]`.
     pub fn array_element_pointer(&self, array_type: Type, pointer: Value, index: Value) -> Value {
         let mut indices = [self.const_i64(0), index];
-        unsafe { LLVMBuildInBoundsGEP2(self.builder, array_type, pointer, indices.as_mut_ptr(), 2, NO_NAME.as_ptr()) }
+        unsafe {
+            LLVMBuildInBoundsGEP2(
+                self.builder,
+                array_type,
+                pointer,
+                indices.as_mut_ptr(),
+                2,
+                NO_NAME.as_ptr(),
+            )
+        }
     }
 
     /// Wskaźnik na element `index` ciągu wartości typu `element_type` (np. danych listy).
-    pub fn array_element_pointer_raw(&self, element_type: Type, pointer: Value, index: Value) -> Value {
+    pub fn array_element_pointer_raw(
+        &self,
+        element_type: Type,
+        pointer: Value,
+        index: Value,
+    ) -> Value {
         let mut indices = [index];
-        unsafe { LLVMBuildInBoundsGEP2(self.builder, element_type, pointer, indices.as_mut_ptr(), 1, NO_NAME.as_ptr()) }
+        unsafe {
+            LLVMBuildInBoundsGEP2(
+                self.builder,
+                element_type,
+                pointer,
+                indices.as_mut_ptr(),
+                1,
+                NO_NAME.as_ptr(),
+            )
+        }
     }
 
     /// Wskaźnik przesunięty o `offset` bajtów.
     pub fn byte_offset(&self, pointer: Value, offset: Value) -> Value {
         let mut indices = [offset];
-        unsafe { LLVMBuildInBoundsGEP2(self.builder, self.int_type(8), pointer, indices.as_mut_ptr(), 1, NO_NAME.as_ptr()) }
+        unsafe {
+            LLVMBuildInBoundsGEP2(
+                self.builder,
+                self.int_type(8),
+                pointer,
+                indices.as_mut_ptr(),
+                1,
+                NO_NAME.as_ptr(),
+            )
+        }
     }
 
     pub fn extract_value(&self, aggregate: Value, index: u32) -> Value {
@@ -401,14 +459,22 @@ impl Llvm {
     pub fn copy_memory(&self, destination: Value, source: Value, size: Value) {
         let pointer = self.pointer_type();
         let types = [pointer, pointer, self.int_type(64)];
-        self.call_intrinsic("llvm.memmove", &types, &[destination, source, size, self.const_bool(false)]);
+        self.call_intrinsic(
+            "llvm.memmove",
+            &types,
+            &[destination, source, size, self.const_bool(false)],
+        );
     }
 
     /// Wypełnia `size` bajtów zerami.
     pub fn zero_memory(&self, destination: Value, size: Value) {
         let types = [self.pointer_type(), self.int_type(64)];
         let zero = self.const_int(self.int_type(8), 0);
-        self.call_intrinsic("llvm.memset", &types, &[destination, zero, size, self.const_bool(false)]);
+        self.call_intrinsic(
+            "llvm.memset",
+            &types,
+            &[destination, zero, size, self.const_bool(false)],
+        );
     }
 
     // ---------- arytmetyka ----------
@@ -561,7 +627,12 @@ impl Llvm {
             let phi = LLVMBuildPhi(self.builder, ty, NO_NAME.as_ptr());
             let mut values: Vec<Value> = incoming.iter().map(|(value, _)| *value).collect();
             let mut blocks: Vec<Block> = incoming.iter().map(|(_, block)| *block).collect();
-            LLVMAddIncoming(phi, values.as_mut_ptr(), blocks.as_mut_ptr(), incoming.len() as u32);
+            LLVMAddIncoming(
+                phi,
+                values.as_mut_ptr(),
+                blocks.as_mut_ptr(),
+                incoming.len() as u32,
+            );
             phi
         }
     }
@@ -571,17 +642,29 @@ impl Llvm {
         unsafe {
             let mut values: Vec<Value> = incoming.iter().map(|(value, _)| *value).collect();
             let mut blocks: Vec<Block> = incoming.iter().map(|(_, block)| *block).collect();
-            LLVMAddIncoming(phi, values.as_mut_ptr(), blocks.as_mut_ptr(), incoming.len() as u32);
+            LLVMAddIncoming(
+                phi,
+                values.as_mut_ptr(),
+                blocks.as_mut_ptr(),
+                incoming.len() as u32,
+            );
         }
     }
 
     /// Wywołanie funkcji wbudowanej LLVM (np. `llvm.trap`, `llvm.fptosi.sat`).
-    pub fn call_intrinsic(&self, name: &str, overloaded_types: &[Type], arguments: &[Value]) -> Value {
+    pub fn call_intrinsic(
+        &self,
+        name: &str,
+        overloaded_types: &[Type],
+        arguments: &[Value],
+    ) -> Value {
         unsafe {
             let id = LLVMLookupIntrinsicID(name.as_ptr().cast(), name.len());
             let mut types = overloaded_types.to_vec();
-            let function = LLVMGetIntrinsicDeclaration(self.module, id, types.as_mut_ptr(), types.len());
-            let function_type = LLVMIntrinsicGetType(self.context, id, types.as_mut_ptr(), types.len());
+            let function =
+                LLVMGetIntrinsicDeclaration(self.module, id, types.as_mut_ptr(), types.len());
+            let function_type =
+                LLVMIntrinsicGetType(self.context, id, types.as_mut_ptr(), types.len());
             self.call(function_type, function, arguments)
         }
     }

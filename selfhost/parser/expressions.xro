@@ -571,12 +571,13 @@ fn parse_closure(mut p : Parser) -> ExprId ! Reported {
     let open : usize = parser::expect(p, TokenKind::Pipe)?;
     let mut parameters : [Param] = [];
     while not parser::at(p, TokenKind::Pipe) and not parser::at_eof(p) {
+        let start : usize = parser::start(p);
         let pattern : PatternId = patterns::parse_single_pattern(p)?;
         let mut ty : TypeId? = none;
         if parser::eat(p, TokenKind::Colon) {
             ty = some(types::parse_type(p)?);
         }
-        parameters.push(Param { pattern, mode: ParamMode::Borrow, ty, default: none });
+        parameters.push(Param { pattern, mode: ParamMode::Borrow, ty, default: none, start, end: parser::previous_end(p) });
         if not parser::eat(p, TokenKind::Comma) {
             break;
         }

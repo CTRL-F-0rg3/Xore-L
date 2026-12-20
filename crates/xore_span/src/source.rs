@@ -24,7 +24,12 @@ impl SourceFile {
         let line_starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(index, _)| index + 1))
             .collect();
-        SourceFile { id, path: path.into(), text, line_starts }
+        SourceFile {
+            id,
+            path: path.into(),
+            text,
+            line_starts,
+        }
     }
 
     /// Zamienia pozycję w bajtach na linię i kolumnę.
@@ -33,7 +38,10 @@ impl SourceFile {
         let line_index = self.line_starts.partition_point(|&start| start <= offset) - 1;
         let line_start = self.line_starts[line_index];
         let col = self.text[line_start..offset].chars().count() + 1;
-        LineCol { line: line_index + 1, col }
+        LineCol {
+            line: line_index + 1,
+            col,
+        }
     }
 
     /// Liczba linii w pliku.
@@ -44,7 +52,11 @@ impl SourceFile {
     /// Treść linii o numerze `line` (od 1), bez znaku nowej linii.
     pub fn line_text(&self, line: usize) -> &str {
         let start = self.line_starts[line - 1];
-        let end = self.line_starts.get(line).copied().unwrap_or(self.text.len());
+        let end = self
+            .line_starts
+            .get(line)
+            .copied()
+            .unwrap_or(self.text.len());
         self.text[start..end].trim_end_matches(['\n', '\r'])
     }
 

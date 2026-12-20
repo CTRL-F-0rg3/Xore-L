@@ -8,9 +8,9 @@ use xore_diagnostics::{Diagnostic, E0203, E0205, E0302, E0409};
 use xore_loader::{ModuleKind, Origin, Program};
 use xore_span::Span;
 
+use crate::AnalyzeOptions;
 use crate::hir::{self, EnumId, FunctionId, ModuleId, StructId};
 use crate::types::{FloatType, Type};
-use crate::AnalyzeOptions;
 
 pub(crate) type ConstId = usize;
 pub(crate) type AliasId = usize;
@@ -136,7 +136,11 @@ impl<'a> Analyzer<'a> {
         let modules = self
             .modules
             .into_iter()
-            .map(|scope| hir::ModuleInfo { path: scope.path, is_crate: scope.is_crate, is_header: scope.is_header })
+            .map(|scope| hir::ModuleInfo {
+                path: scope.path,
+                is_crate: scope.is_crate,
+                is_header: scope.is_header,
+            })
             .collect();
         let program = hir::Program {
             modules,
@@ -190,7 +194,11 @@ impl<'a> Analyzer<'a> {
     /// Szuka nazwy w module: najpierw jego elementy, potem importy.
     pub fn lookup_in_module(&self, module: ModuleId, name: &str) -> Option<Binding> {
         let scope = &self.modules[module];
-        scope.items.get(name).or_else(|| scope.imports.get(name)).copied()
+        scope
+            .items
+            .get(name)
+            .or_else(|| scope.imports.get(name))
+            .copied()
     }
 
     /// Podmoduł `parent::name`, jeśli istnieje.
@@ -232,17 +240,29 @@ impl<'a> Analyzer<'a> {
                     }
                 },
                 Binding::Enum(id) => {
-                    let variant = self.enums[id].variants.iter().position(|variant| variant.name == segment.name);
+                    let variant = self.enums[id]
+                        .variants
+                        .iter()
+                        .position(|variant| variant.name == segment.name);
                     match (variant, self.enum_info[id].methods.get(&segment.name)) {
                         (Some(variant), _) => Binding::Variant(id, variant),
                         (None, Some(&function)) => Binding::Function(function),
                         (None, None) => {
                             let name = self.enums[id].name.clone();
-                            let names: Vec<&str> = self.enums[id].variants.iter().map(|variant| variant.name.as_str()).collect();
-                            let mut error = Diagnostic::error(&E0203, segment.span)
-                                .label(format!("`{name}` has no variant or function `{}`", segment.name));
+                            let names: Vec<&str> = self.enums[id]
+                                .variants
+                                .iter()
+                                .map(|variant| variant.name.as_str())
+                                .collect();
+                            let mut error = Diagnostic::error(&E0203, segment.span).label(format!(
+                                "`{name}` has no variant or function `{}`",
+                                segment.name
+                            ));
                             if let Some(similar) = most_similar(&segment.name, names) {
-                                error = error.suggestion("a variant with a similar name exists:", format!("{name}::{similar}"));
+                                error = error.suggestion(
+                                    "a variant with a similar name exists:",
+                                    format!("{name}::{similar}"),
+                                );
                             }
                             self.report(error);
                             return None;
@@ -261,7 +281,12 @@ impl<'a> Analyzer<'a> {
     }
 
     /// Element `name` modułu `module`, widziany z modułu `from` (sprawdza `public`).
-    pub fn member_of_module(&mut self, module: ModuleId, name: &ast::Ident, from: ModuleId) -> Option<Binding> {
+    pub fn member_of_module(
+        &mut self,
+        module: ModuleId,
+        name: &ast::Ident,
+        from: ModuleId,
+    ) -> Option<Binding> {
         if let Some(binding) = self.modules[module].items.get(&name.name).copied() {
             if module != from && !self.is_public(binding) {
                 let module_name = self.module_name(module);
@@ -276,8 +301,8 @@ impl<'a> Analyzer<'a> {
             return Some(Binding::Module(child));
         }
         let module_name = self.module_name(module);
-        let error =
-            Diagnostic::error(&E0203, name.span).label(format!("cannot find `{}` in `{module_name}`", name.name));
+        let error = Diagnostic::error(&E0203, name.span)
+            .label(format!("cannot find `{}` in `{module_name}`", name.name));
         self.report(error);
         None
     }
@@ -296,13 +321,18 @@ impl<'a> Analyzer<'a> {
     /// Błąd „nie ma takiej nazwy”, z podpowiedzią podobnej nazwy, jeśli jest.
     pub fn report_unknown_name(&mut self, name: &ast::Ident, module: ModuleId) {
         let scope = &self.modules[module];
-        let names: Vec<String> = scope.items.keys().chain(scope.imports.keys()).cloned().collect();
+        let names: Vec<String> = scope
+            .items
+            .keys()
+            .chain(scope.imports.keys())
+            .cloned()
+            .collect();
         self.report_unknown_among(name, names.iter().map(String::as_str).collect());
     }
 
     pub fn report_unknown_among(&mut self, name: &ast::Ident, candidates: Vec<&str>) {
-        let mut error =
-            Diagnostic::error(&E0203, name.span).label(format!("cannot find `{}` in this scope", name.name));
+        let mut error = Diagnostic::error(&E0203, name.span)
+            .label(format!("cannot find `{}` in this scope", name.name));
         if let Some(similar) = most_similar(&name.name, candidates) {
             error = error.suggestion("a name with a similar spelling exists:", similar);
         }
@@ -312,13 +342,21 @@ impl<'a> Analyzer<'a> {
     // ---------- typy ----------
 
     /// Zamienia typ z AST na typ analizy. `self_type` to typ z `impl` (dla `Self`).
-    pub fn resolve_type(&mut self, ty: &ast::Type, module: ModuleId, self_type: Option<&Type>) -> Type {
+    pub fn resolve_type(
+        &mut self,
+        ty: &ast::Type,
+        module: ModuleId,
+        self_type: Option<&Type>,
+    ) -> Type {
         match &ty.kind {
             ast::TypeKind::Path(path) => self.resolve_type_path(path, module, self_type),
             ast::TypeKind::Array { element, size } => {
                 let element = self.resolve_type(element, module, self_type);
                 match size.as_deref() {
-                    Some(ast::Expr { kind: ast::ExprKind::Int(length), .. }) => Type::Array(Box::new(element), *length as u64),
+                    Some(ast::Expr {
+                        kind: ast::ExprKind::Int(length),
+                        ..
+                    }) => Type::Array(Box::new(element), *length as u64),
                     Some(other) => {
                         let error = Diagnostic::error(&E0409, other.span)
                             .label("array sizes must be integer literals for now");
@@ -344,8 +382,17 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn resolve_type_path(&mut self, path: &ast::Path, module: ModuleId, self_type: Option<&Type>) -> Type {
-        if path.segments.iter().any(|segment| !segment.generics.is_empty()) {
+    fn resolve_type_path(
+        &mut self,
+        path: &ast::Path,
+        module: ModuleId,
+        self_type: Option<&Type>,
+    ) -> Type {
+        if path
+            .segments
+            .iter()
+            .any(|segment| !segment.generics.is_empty())
+        {
             self.unsupported(path.span, "generic types");
             return Type::Error;
         }
@@ -356,8 +403,8 @@ impl<'a> Analyzer<'a> {
                 return match self_type {
                     Some(ty) => ty.clone(),
                     None => {
-                        let error =
-                            Diagnostic::error(&E0302, path.span).label("`Self` can only be used inside `impl`");
+                        let error = Diagnostic::error(&E0302, path.span)
+                            .label("`Self` can only be used inside `impl`");
                         self.report(error);
                         Type::Error
                     }
@@ -368,22 +415,29 @@ impl<'a> Analyzer<'a> {
             }
         }
 
-        let segments: Vec<ast::Ident> = path.segments.iter().map(|segment| segment.ident.clone()).collect();
+        let segments: Vec<ast::Ident> = path
+            .segments
+            .iter()
+            .map(|segment| segment.ident.clone())
+            .collect();
         let errors_before = self.errors.len();
         match self.resolve_path(&segments, module) {
             Some(Binding::Struct(id)) => Type::Struct(id),
             Some(Binding::Enum(id)) => Type::Enum(id),
             Some(Binding::Alias(id)) => self.resolve_alias(id),
             Some(_) => {
-                let error = Diagnostic::error(&E0302, path.span).label(format!("`{path}` is not a type"));
+                let error =
+                    Diagnostic::error(&E0302, path.span).label(format!("`{path}` is not a type"));
                 self.report(error);
                 Type::Error
             }
             None => {
                 // Zamieniamy ogólny błąd „nie ma nazwy” na bardziej konkretny „nieznany typ”.
                 self.errors.truncate(errors_before);
-                let mut error = Diagnostic::error(&E0302, path.span).label(format!("unknown type `{path}`"));
-                if let Some(similar) = most_similar(&path.to_string(), BUILTIN_TYPE_NAMES.to_vec()) {
+                let mut error =
+                    Diagnostic::error(&E0302, path.span).label(format!("unknown type `{path}`"));
+                if let Some(similar) = most_similar(&path.to_string(), BUILTIN_TYPE_NAMES.to_vec())
+                {
                     error = error.suggestion("did you mean", similar);
                 }
                 self.report(error);
@@ -425,8 +479,8 @@ impl<'a> Analyzer<'a> {
 }
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[
-    "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64",
-    "bool", "char", "str", "unit",
+    "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32",
+    "f64", "bool", "char", "str", "unit",
 ];
 
 /// Nazwa typu do komunikatów (bez dostępu do enumów — patrz `type_name_with_enums`).
@@ -435,8 +489,13 @@ pub fn type_name(ty: &Type, structs: &[hir::StructDef]) -> String {
 }
 
 /// Nazwa typu do komunikatów.
-pub fn type_name_with_enums(ty: &Type, structs: &[hir::StructDef], enums: &[hir::EnumDef]) -> String {
-    let type_name = |ty: &Type, structs: &[hir::StructDef]| type_name_with_enums(ty, structs, enums);
+pub fn type_name_with_enums(
+    ty: &Type,
+    structs: &[hir::StructDef],
+    enums: &[hir::EnumDef],
+) -> String {
+    let type_name =
+        |ty: &Type, structs: &[hir::StructDef]| type_name_with_enums(ty, structs, enums);
     match ty {
         Type::Int(int) => format!("{}{}", if int.signed { "i" } else { "u" }, int.bits),
         Type::Float(FloatType::F32) => "f32".to_string(),
@@ -446,13 +505,21 @@ pub fn type_name_with_enums(ty: &Type, structs: &[hir::StructDef], enums: &[hir:
         Type::Str => "str".to_string(),
         Type::Unit => "unit".to_string(),
         Type::Never => "never".to_string(),
-        Type::Struct(id) => structs.get(*id).map_or_else(|| "?".to_string(), |s| s.name.clone()),
-        Type::Enum(id) => enums.get(*id).map_or_else(|| "?".to_string(), |e| e.name.clone()),
+        Type::Struct(id) => structs
+            .get(*id)
+            .map_or_else(|| "?".to_string(), |s| s.name.clone()),
+        Type::Enum(id) => enums
+            .get(*id)
+            .map_or_else(|| "?".to_string(), |e| e.name.clone()),
         Type::Array(element, length) => format!("[{}; {length}]", type_name(element, structs)),
         Type::List(element) => format!("[{}]", type_name(element, structs)),
         Type::Optional(value) => format!("{}?", type_name(value, structs)),
         Type::Fallible(value, error) => {
-            format!("{} ! {}", type_name(value, structs), type_name(error, structs))
+            format!(
+                "{} ! {}",
+                type_name(value, structs),
+                type_name(error, structs)
+            )
         }
         Type::Error => "{unknown}".to_string(),
     }

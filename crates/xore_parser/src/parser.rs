@@ -27,10 +27,22 @@ pub(crate) struct Parser {
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
         assert!(
-            matches!(tokens.last(), Some(Token { kind: TokenKind::Eof, .. })),
+            matches!(
+                tokens.last(),
+                Some(Token {
+                    kind: TokenKind::Eof,
+                    ..
+                })
+            ),
             "lista tokenów musi kończyć się Eof"
         );
-        Parser { tokens, pos: 0, errors: Vec::new(), struct_literals_allowed: true, split_tokens: Vec::new() }
+        Parser {
+            tokens,
+            pos: 0,
+            errors: Vec::new(),
+            struct_literals_allowed: true,
+            split_tokens: Vec::new(),
+        }
     }
 
     // ---------- podglądanie ----------
@@ -179,7 +191,10 @@ impl Parser {
 
     /// Czy stoimy na `>` (także jako początek `>>`, `>=`, `>>=`)?
     pub fn at_closing_angle(&self) -> bool {
-        matches!(self.kind(), TokenKind::Gt | TokenKind::Shr | TokenKind::Ge | TokenKind::ShrEq)
+        matches!(
+            self.kind(),
+            TokenKind::Gt | TokenKind::Shr | TokenKind::Ge | TokenKind::ShrEq
+        )
     }
 
     /// Pobiera `>` zamykające generyki. Z `>>` zabiera tylko pierwszy znak,
@@ -216,7 +231,8 @@ impl Parser {
     /// Błąd "expected {expected}, found {bieżący token}".
     pub fn unexpected(&mut self, expected: &str) -> Reported {
         let found = describe(self.kind());
-        let error = Diagnostic::error(&E0100, self.span()).label(format!("expected {expected}, found {found}"));
+        let error = Diagnostic::error(&E0100, self.span())
+            .label(format!("expected {expected}, found {found}"));
         self.report(error)
     }
 
@@ -313,7 +329,11 @@ impl Parser {
 
     /// Uruchamia `parse` z włączonymi albo wyłączonymi literałami struktur
     /// i przywraca poprzednie ustawienie.
-    pub fn with_struct_literals<T>(&mut self, allowed: bool, parse: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn with_struct_literals<T>(
+        &mut self,
+        allowed: bool,
+        parse: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let saved = self.struct_literals_allowed;
         self.struct_literals_allowed = allowed;
         let result = parse(self);
@@ -377,7 +397,20 @@ fn starts_item(kind: &TokenKind) -> bool {
         TokenKind::Directive(_) => true,
         TokenKind::Keyword(keyword) => matches!(
             keyword,
-            Fn | Struct | Enum | Trait | Impl | Type | Use | Const | Let | Public | Private | Pure | Inline | Async | Extern
+            Fn | Struct
+                | Enum
+                | Trait
+                | Impl
+                | Type
+                | Use
+                | Const
+                | Let
+                | Public
+                | Private
+                | Pure
+                | Inline
+                | Async
+                | Extern
         ),
         _ => false,
     }

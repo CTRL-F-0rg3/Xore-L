@@ -24,7 +24,10 @@ use xore_diagnostics::{Diagnostic, E0413, E0414, E0415};
 use xore_span::Span;
 
 use crate::analyzer::Analyzer;
-use crate::hir::{Block, Body, Expr, ExprKind, Local, LocalId, MatchArm, Ownership, ParamMode, Pattern, PlaceKind, Place, Stmt};
+use crate::hir::{
+    Block, Body, Expr, ExprKind, Local, LocalId, MatchArm, Ownership, ParamMode, Pattern, Place,
+    PlaceKind, Stmt,
+};
 use crate::types::Type;
 
 /// Sprawdza funkcję i oznacza przeniesienia (`Local` → `Move`) w jej HIR.
@@ -95,7 +98,11 @@ impl OwnershipChecker<'_, '_> {
                     self.expr(value, Use::Move);
                     self.revive(*local);
                 }
-                Stmt::LetElse { local, value, otherwise } => {
+                Stmt::LetElse {
+                    local,
+                    value,
+                    otherwise,
+                } => {
                     self.expr(value, Use::Move);
                     let before = self.state.clone();
                     self.block(otherwise, Use::Move);
@@ -108,7 +115,11 @@ impl OwnershipChecker<'_, '_> {
         // Wartość bloku z listami zawsze z niego wychodzi (zmienne bloku zaraz znikną),
         // więc ją przenosimy; jeśli otoczenie tylko ją czyta, stanie się zmienną tymczasową.
         if let Some(tail) = &mut block.tail {
-            let tail_usage = if self.is_owned(&tail.ty) { Use::Move } else { usage };
+            let tail_usage = if self.is_owned(&tail.ty) {
+                Use::Move
+            } else {
+                usage
+            };
             self.expr(tail, tail_usage);
         }
     }
@@ -125,7 +136,11 @@ impl OwnershipChecker<'_, '_> {
             self.expr(expr, Use::Move);
             let inner = std::mem::replace(&mut expr.kind, ExprKind::Unit);
             let ty = expr.ty.clone();
-            expr.kind = ExprKind::Temporary(Box::new(Expr { kind: inner, ty, span }));
+            expr.kind = ExprKind::Temporary(Box::new(Expr {
+                kind: inner,
+                ty,
+                span,
+            }));
             return;
         }
 
@@ -154,7 +169,10 @@ impl OwnershipChecker<'_, '_> {
                 self.expr(index, Use::Borrow);
             }
 
-            ExprKind::Call { function, arguments } => {
+            ExprKind::Call {
+                function,
+                arguments,
+            } => {
                 let modes = self.analyzer.functions[*function].modes.clone();
                 for (position, argument) in arguments.iter_mut().enumerate() {
                     match modes.get(position) {
@@ -172,7 +190,10 @@ impl OwnershipChecker<'_, '_> {
                     self.expr(piece, Use::Borrow);
                 }
             }
-            ExprKind::Struct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::Array(fields) | ExprKind::List(fields) => {
+            ExprKind::Struct { fields, .. }
+            | ExprKind::Variant { fields, .. }
+            | ExprKind::Array(fields)
+            | ExprKind::List(fields) => {
                 for field in fields {
                     self.expr(field, Use::Move);
                 }
@@ -197,9 +218,10 @@ impl OwnershipChecker<'_, '_> {
                 self.mutation(list, true);
             }
             ExprKind::Temporary(inner) => self.expr(inner, Use::Move),
-            ExprKind::ListLen(inner) | ExprKind::Clone(inner) | ExprKind::StrLen(inner) | ExprKind::Cast(inner) => {
-                self.expr(inner, Use::Borrow)
-            }
+            ExprKind::ListLen(inner)
+            | ExprKind::Clone(inner)
+            | ExprKind::StrLen(inner)
+            | ExprKind::Cast(inner) => self.expr(inner, Use::Borrow),
             ExprKind::Unary { operand, .. } => self.expr(operand, Use::Borrow),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left, Use::Borrow);
@@ -209,7 +231,9 @@ impl OwnershipChecker<'_, '_> {
                 self.expr(text, Use::Borrow);
                 self.expr(index, Use::Borrow);
             }
-            ExprKind::StrSlice { text, start, end, .. } => {
+            ExprKind::StrSlice {
+                text, start, end, ..
+            } => {
                 self.expr(text, Use::Borrow);
                 self.expr(start, Use::Borrow);
                 self.expr(end, Use::Borrow);
@@ -217,7 +241,11 @@ impl OwnershipChecker<'_, '_> {
             ExprKind::Assert { condition, .. } => self.expr(condition, Use::Borrow),
 
             ExprKind::Block(block) => self.block(block, usage),
-            ExprKind::If { condition, then_block, else_block } => {
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
                 self.expr(condition, Use::Borrow);
                 let before = self.state.clone();
                 self.block(then_block, usage);
@@ -236,7 +264,9 @@ impl OwnershipChecker<'_, '_> {
                     after_condition
                 });
             }
-            ExprKind::ForRange { start, end, body, .. } => {
+            ExprKind::ForRange {
+                start, end, body, ..
+            } => {
                 self.expr(start, Use::Borrow);
                 self.expr(end, Use::Borrow);
                 self.repeat(|checker| {
@@ -310,7 +340,9 @@ impl OwnershipChecker<'_, '_> {
         // wartości nie wolno zmieniać.
         let mut frozen = Vec::new();
         for scrutinee in scrutinees.iter() {
-            let borrows_parts = arms.iter().any(|arm| arm.patterns.iter().any(|pattern| self.binds_owned(pattern)));
+            let borrows_parts = arms
+                .iter()
+                .any(|arm| arm.patterns.iter().any(|pattern| self.binds_owned(pattern)));
             if let (true, Some(root)) = (borrows_parts, place_root(scrutinee)) {
                 frozen.push((root, scrutinee.span));
             }
@@ -339,8 +371,12 @@ impl OwnershipChecker<'_, '_> {
             Pattern::Binding(local) => self.is_owned(&self.locals[*local].ty),
             Pattern::Variant { fields, .. } => fields.iter().any(|field| self.binds_owned(field)),
             Pattern::Some(inner) => self.binds_owned(inner),
-            Pattern::Or(alternatives) => alternatives.iter().any(|alternative| self.binds_owned(alternative)),
-            Pattern::Wildcard | Pattern::Literal(_) | Pattern::Range { .. } | Pattern::None => false,
+            Pattern::Or(alternatives) => alternatives
+                .iter()
+                .any(|alternative| self.binds_owned(alternative)),
+            Pattern::Wildcard | Pattern::Literal(_) | Pattern::Range { .. } | Pattern::None => {
+                false
+            }
         }
     }
 
@@ -351,7 +387,10 @@ impl OwnershipChecker<'_, '_> {
         let entry = self.state.clone();
 
         self.quiet += 1;
-        self.loops.push(LoopState { breaks: Vec::new(), continues: Vec::new() });
+        self.loops.push(LoopState {
+            breaks: Vec::new(),
+            continues: Vec::new(),
+        });
         body(self);
         let first = self.loops.pop().expect("pętla jest na stosie");
         let mut end_of_turn = self.state.take();
@@ -362,7 +401,10 @@ impl OwnershipChecker<'_, '_> {
 
         // Drugi obrót: zaczyna się albo od wejścia, albo od końca pierwszego obrotu.
         self.state = merge_states(entry, end_of_turn);
-        self.loops.push(LoopState { breaks: Vec::new(), continues: Vec::new() });
+        self.loops.push(LoopState {
+            breaks: Vec::new(),
+            continues: Vec::new(),
+        });
         let exit = body(self);
         let second = self.loops.pop().expect("pętla jest na stosie");
 
@@ -413,16 +455,28 @@ impl OwnershipChecker<'_, '_> {
 
     /// Miejsce `value` zostanie zmienione (argument `mut`, `push`, `pop`).
     fn mutation(&mut self, value: &Expr, changes_list: bool) {
-        let Some(root) = place_root(value) else { return };
+        let Some(root) = place_root(value) else {
+            return;
+        };
         self.check_not_frozen(root, value.span);
         let owned = self.is_owned(&value.ty) || changes_list;
-        if owned && self.locals[root].ownership == Ownership::Borrowed && self.is_owned(&self.locals[root].ty) {
+        if owned
+            && self.locals[root].ownership == Ownership::Borrowed
+            && self.is_owned(&self.locals[root].ty)
+        {
             self.report_borrowed_change(root, value.span);
         }
     }
 
     fn check_not_frozen(&mut self, local: LocalId, span: Span) {
-        let Some(&(_, borrowed_at)) = self.frozen.iter().rev().find(|(frozen, _)| *frozen == local) else { return };
+        let Some(&(_, borrowed_at)) = self
+            .frozen
+            .iter()
+            .rev()
+            .find(|(frozen, _)| *frozen == local)
+        else {
+            return;
+        };
         let name = self.locals[local].name.clone();
         let error = Diagnostic::error(&E0415, span)
             .label(format!("`{name}` is changed here"))
@@ -434,8 +488,12 @@ impl OwnershipChecker<'_, '_> {
     fn report_borrowed_change(&mut self, local: LocalId, span: Span) {
         let name = self.locals[local].name.clone();
         let error = Diagnostic::error(&E0415, span)
-            .label(format!("`{name}` is borrowed, so its lists cannot be changed"))
-            .help(format!("make an own copy first: `let mut copy : ... = {name}.clone();`"));
+            .label(format!(
+                "`{name}` is borrowed, so its lists cannot be changed"
+            ))
+            .help(format!(
+                "make an own copy first: `let mut copy : ... = {name}.clone();`"
+            ));
         self.report(error);
     }
 
@@ -464,9 +522,13 @@ impl OwnershipChecker<'_, '_> {
             }
             Ownership::Borrowed => Diagnostic::error(&E0414, span)
                 .label(format!("`{name}` is borrowed, so it cannot be moved"))
-                .help(format!("make a copy: `{name}.clone()`, or take the parameter with `own`")),
+                .help(format!(
+                    "make a copy: `{name}.clone()`, or take the parameter with `own`"
+                )),
             Ownership::MutBorrowed => Diagnostic::error(&E0414, span)
-                .label(format!("`{name}` belongs to the caller, so it cannot be moved"))
+                .label(format!(
+                    "`{name}` belongs to the caller, so it cannot be moved"
+                ))
                 .help(format!("make a copy: `{name}.clone()`")),
         };
         self.report(error);
@@ -474,15 +536,25 @@ impl OwnershipChecker<'_, '_> {
     }
 
     fn require_not_moved(&mut self, local: LocalId, span: Span) {
-        let Some(moved_at) = self.state.as_ref().and_then(|state| state.get(&local)).copied() else { return };
+        let Some(moved_at) = self
+            .state
+            .as_ref()
+            .and_then(|state| state.get(&local))
+            .copied()
+        else {
+            return;
+        };
         let name = self.locals[local].name.clone();
-        let mut error = Diagnostic::error(&E0413, span).label(format!("`{name}` is used here after it was moved"));
+        let mut error = Diagnostic::error(&E0413, span)
+            .label(format!("`{name}` is used here after it was moved"));
         error = if moved_at == span {
             error.note("it was moved here in the previous turn of the loop")
         } else {
             error.secondary(moved_at, format!("`{name}` was moved here"))
         };
-        error = error.help(format!("give `{name}` a new value first, or move a copy: `{name}.clone()`"));
+        error = error.help(format!(
+            "give `{name}` a new value first, or move a copy: `{name}.clone()`"
+        ));
         self.report(error);
         // Jeden błąd na przeniesienie wystarczy.
         if let Some(state) = &mut self.state {
@@ -512,7 +584,11 @@ impl OwnershipChecker<'_, '_> {
 fn borrows_existing_value(expr: &Expr) -> bool {
     matches!(
         expr.kind,
-        ExprKind::Local(_) | ExprKind::Move(_) | ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Temporary(_)
+        ExprKind::Local(_)
+            | ExprKind::Move(_)
+            | ExprKind::Field { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Temporary(_)
     )
 }
 

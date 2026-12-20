@@ -37,7 +37,11 @@ pub struct Explanation {
 /// Szuka kodu błędu, np. `"E0101"`, `"e0101"` albo `"0101"`.
 pub fn lookup(code: &str) -> Option<&'static ErrorCode> {
     let code = code.trim().to_ascii_uppercase();
-    let code = if code.starts_with('E') { code } else { format!("E{code}") };
+    let code = if code.starts_with('E') {
+        code
+    } else {
+        format!("E{code}")
+    };
     ALL.iter().copied().find(|error| error.code == code)
 }
 
@@ -1006,7 +1010,13 @@ mod tests {
     #[test]
     fn codes_are_unique() {
         for (index, error) in ALL.iter().enumerate() {
-            assert!(ALL[index + 1..].iter().all(|other| other.code != error.code), "duplicate {}", error.code);
+            assert!(
+                ALL[index + 1..]
+                    .iter()
+                    .all(|other| other.code != error.code),
+                "duplicate {}",
+                error.code
+            );
         }
     }
 
@@ -1014,7 +1024,11 @@ mod tests {
     fn see_also_points_to_existing_codes() {
         for error in ALL {
             for other in error.explanation.see_also {
-                assert!(lookup(other).is_some(), "{} refers to unknown {other}", error.code);
+                assert!(
+                    lookup(other).is_some(),
+                    "{} refers to unknown {other}",
+                    error.code
+                );
             }
         }
     }

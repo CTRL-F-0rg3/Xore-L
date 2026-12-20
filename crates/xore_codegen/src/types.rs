@@ -65,15 +65,26 @@ impl Types {
     /// `data_layout` — opis platformy docelowej; potrzebny, żeby policzyć rozmiar wariantów enumów.
     pub fn new(llvm: &Llvm, program: &hir::Program, data_layout: &str) -> Self {
         // Najpierw same nazwy, potem pola — typ może zawierać inny, zdefiniowany później.
-        let structs = program.structs.iter().map(|def| llvm.named_struct_type(&def.symbol)).collect();
+        let structs = program
+            .structs
+            .iter()
+            .map(|def| llvm.named_struct_type(&def.symbol))
+            .collect();
         let enums = program
             .enums
             .iter()
-            .map(|def| EnumLayout { ty: llvm.named_struct_type(&def.symbol), variants: Vec::new() })
+            .map(|def| EnumLayout {
+                ty: llvm.named_struct_type(&def.symbol),
+                variants: Vec::new(),
+            })
             .collect();
         let mut types = Types { structs, enums };
         for (def, &ty) in program.structs.iter().zip(&types.structs) {
-            let fields: Vec<llvm::Type> = def.fields.iter().map(|field| types.value(llvm, &field.ty)).collect();
+            let fields: Vec<llvm::Type> = def
+                .fields
+                .iter()
+                .map(|field| types.value(llvm, &field.ty))
+                .collect();
             llvm.set_struct_body(ty, &fields);
         }
 
@@ -91,7 +102,14 @@ impl Types {
 
     /// Ustala pola enuma. Rozmiar wariantu zależy od typów jego pól, więc najpierw kończymy
     /// enumy, których te pola używają.
-    fn complete_enum(&mut self, llvm: &Llvm, program: &hir::Program, target: &TargetData, state: &mut [EnumState], id: usize) {
+    fn complete_enum(
+        &mut self,
+        llvm: &Llvm,
+        program: &hir::Program,
+        target: &TargetData,
+        state: &mut [EnumState],
+        id: usize,
+    ) {
         match state[id] {
             EnumState::Done => return,
             // Analiza nie pozwala na enum zawierający sam siebie (miałby nieskończony rozmiar).
@@ -108,13 +126,25 @@ impl Types {
             .variants
             .iter()
             .map(|variant| {
-                let fields: Vec<llvm::Type> = variant.fields.iter().map(|ty| self.value(llvm, ty)).collect();
+                let fields: Vec<llvm::Type> = variant
+                    .fields
+                    .iter()
+                    .map(|ty| self.value(llvm, ty))
+                    .collect();
                 llvm.struct_type(&fields)
             })
             .collect();
         // Obszar danych z elementów `i64` (albo `i128`, jeśli któreś pole wymaga większego wyrównania).
-        let size = variants.iter().map(|&ty| target.size_of(ty)).max().unwrap_or(0);
-        let alignment = variants.iter().map(|&ty| target.alignment_of(ty)).max().unwrap_or(1);
+        let size = variants
+            .iter()
+            .map(|&ty| target.size_of(ty))
+            .max()
+            .unwrap_or(0);
+        let alignment = variants
+            .iter()
+            .map(|&ty| target.alignment_of(ty))
+            .max()
+            .unwrap_or(1);
         let unit_bytes = if alignment > 8 { 16 } else { 8 };
         let units = size.div_ceil(unit_bytes);
         let payload = llvm.array_type(llvm.int_type((unit_bytes * 8) as u32), units);
@@ -123,7 +153,14 @@ impl Types {
         state[id] = EnumState::Done;
     }
 
-    fn complete_types_in(&mut self, llvm: &Llvm, program: &hir::Program, target: &TargetData, state: &mut [EnumState], ty: &Type) {
+    fn complete_types_in(
+        &mut self,
+        llvm: &Llvm,
+        program: &hir::Program,
+        target: &TargetData,
+        state: &mut [EnumState],
+        ty: &Type,
+    ) {
         match ty {
             Type::Enum(id) => self.complete_enum(llvm, program, target, state, *id),
             Type::Struct(id) => {
@@ -131,7 +168,9 @@ impl Types {
                     self.complete_types_in(llvm, program, target, state, &field.ty);
                 }
             }
-            Type::Array(element, _) | Type::Optional(element) => self.complete_types_in(llvm, program, target, state, element),
+            Type::Array(element, _) | Type::Optional(element) => {
+                self.complete_types_in(llvm, program, target, state, element)
+            }
             Type::Fallible(value, error) => {
                 self.complete_types_in(llvm, program, target, state, value);
                 self.complete_types_in(llvm, program, target, state, error);
@@ -168,7 +207,11 @@ impl Types {
     }
 
     pub fn fallible(&self, llvm: &Llvm, value: &Type, error: &Type) -> llvm::Type {
-        llvm.struct_type(&[llvm.bool_type(), self.value(llvm, value), self.value(llvm, error)])
+        llvm.struct_type(&[
+            llvm.bool_type(),
+            self.value(llvm, value),
+            self.value(llvm, error),
+        ])
     }
 
     /// Typ funkcji w LLVM.
@@ -222,7 +265,9 @@ struct TargetData {
 impl TargetData {
     fn new(data_layout: &str) -> Self {
         let text = std::ffi::CString::new(data_layout).expect("opis platformy bez znaków NUL");
-        TargetData { raw: unsafe { llvm_sys::target::LLVMCreateTargetData(text.as_ptr()) } }
+        TargetData {
+            raw: unsafe { llvm_sys::target::LLVMCreateTargetData(text.as_ptr()) },
+        }
     }
 
     fn size_of(&self, ty: llvm::Type) -> u64 {

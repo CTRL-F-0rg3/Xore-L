@@ -44,7 +44,10 @@ pub struct ParseOutput {
 pub fn parse(tokens: Vec<Token>) -> ParseOutput {
     let mut parser = parser::Parser::new(tokens);
     let module = parser.parse_module();
-    ParseOutput { module, errors: parser.errors }
+    ParseOutput {
+        module,
+        errors: parser.errors,
+    }
 }
 
 /// Lekser i parser naraz. Błędy obu etapów trafiają do `errors`.

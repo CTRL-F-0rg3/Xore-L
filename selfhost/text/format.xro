@@ -74,3 +74,18 @@ public fn write_hex(value : u64) -> unit {
         shift -= 4;
     }
 }
+
+// Liczba `u128` jako tekst (`f"{x}"` obsługuje tylko 64 bity).
+public fn u128_text(value : u128) -> str {
+    if value == 0 {
+        return "0";
+    }
+    let mut digits : str = "";
+    let mut rest : u128 = value;
+    while rest > 0 {
+        let digit : u64 = (rest % 10) as u64;
+        digits = f"{digit}{digits}";
+        rest /= 10;
+    }
+    digits
+}

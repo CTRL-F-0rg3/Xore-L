@@ -6,7 +6,7 @@ use crate::parser::parser;
 use crate::parser::parser::{Parser, Reported};
 use crate::parser::patterns;
 use crate::parser::types;
-use crate::syntax::ast::{AssignOp, Block, BlockId, Const, ExprId, ExprKind, Ident, Let, PatternId, Stmt, TypeId};
+use crate::syntax::ast::{AssignOp, Block, BlockId, Const, ExprId, ExprKind, Ident, Let, PatternId, Stmt, StmtKind, TypeId};
 
 // Wynik czytania jednej instrukcji w bloku: instrukcja albo ostatnie wyrażenie bloku
 // bez `;` (`tail`) — wartość całego bloku.
@@ -27,7 +27,7 @@ public fn parse_block(mut p : Parser) -> BlockId ! Reported {
         let mut failed : bool = false;
         let parsed : Parsed = parse_statement(p, false) catch {
             failed = true;
-            Parsed { statement: Stmt::Expr(0), is_tail: false }
+            Parsed { statement: Stmt { kind: StmtKind::Expr(0), start: 0, end: 0 }, is_tail: false }
         };
         if failed {
             // Błąd już zgłoszony: pomijamy resztę instrukcji i czytamy następną.
@@ -35,8 +35,8 @@ public fn parse_block(mut p : Parser) -> BlockId ! Reported {
             continue;
         }
         if parsed.is_tail {
-            match parsed.statement {
-                Stmt::Expr(expr) => { tail = some(expr); }
+            match parsed.statement.kind {
+                StmtKind::Expr(expr) => { tail = some(expr); }
                 _ => {}
             }
         } else {
@@ -50,14 +50,24 @@ public fn parse_block(mut p : Parser) -> BlockId ! Reported {
     p.ast.add_block(Block { statements, tail, start: open, end })
 }
 
-fn statement(own statement : Stmt) -> Parsed = Parsed { statement, is_tail: false };
+// Instrukcja od `start` do ostatnio przeczytanego tokenu.
+fn statement(p : Parser, own kind : StmtKind, start : usize) -> Parsed {
+    Parsed { statement: Stmt { kind, start, end: parser::previous_end(p) }, is_tail: false }
+}
 
 // Jedna instrukcja. Na poziomie pliku (`top_level`) nie ma wartości bloku,
 // więc każde wyrażenie musi kończyć się `;`.
 public fn parse_statement(mut p : Parser, top_level : bool) -> Parsed ! Reported {
+    let start : usize = parser::start(p);
     match parser::kind(p) {
-        TokenKind::Keyword(Keyword::Let) => return statement(Stmt::Let(parse_let(p)?)),
-        TokenKind::Keyword(Keyword::Const) => return statement(Stmt::Const(parse_const(p)?)),
+        TokenKind::Keyword(Keyword::Let) => {
+            let binding : Let = parse_let(p)?;
+            return statement(p, StmtKind::Let(binding), start);
+        }
+        TokenKind::Keyword(Keyword::Const) => {
+            let constant : Const = parse_const(p)?;
+            return statement(p, StmtKind::Const(constant), start);
+        }
         _ => {}
     }
 
@@ -74,24 +84,26 @@ public fn parse_statement(mut p : Parser, top_level : bool) -> Parsed ! Reported
             parser::bump(p);
             let value : ExprId = expressions::parse_expr(p)?;
             parser::expect_semicolon(p)?;
-            return statement(Stmt::Assign(expr, op, value));
+            return statement(p, StmtKind::Assign(expr, op, value), start);
         }
         none => {}
     }
 
     if parser::eat(p, TokenKind::Semicolon) {
-        return statement(Stmt::Expr(expr));
+        return statement(p, StmtKind::Expr(expr), start);
     }
+    let expr_start : usize = p.ast.exprs[expr].start;
+    let expr_end : usize = p.ast.exprs[expr].end;
     if not top_level and parser::at(p, TokenKind::RBrace) {
-        return Parsed { statement: Stmt::Expr(expr), is_tail: true };
+        return Parsed { statement: Stmt { kind: StmtKind::Expr(expr), start: expr_start, end: expr_end }, is_tail: true };
     }
     // `if`, `match`, `for`, `while` i bloki nie potrzebują `;` po sobie.
     if is_block_like(p, expr) {
-        return statement(Stmt::Expr(expr));
+        return Parsed { statement: Stmt { kind: StmtKind::Expr(expr), start: expr_start, end: expr_end }, is_tail: false };
     }
 
     parser::expect_semicolon(p)?;
-    statement(Stmt::Expr(expr)) // tu nie dochodzimy: brak `;` to zawsze błąd
+    statement(p, StmtKind::Expr(expr), start) // tu nie dochodzimy: brak `;` to zawsze błąd
 }
 
 // `let [mut] wzorzec [: Typ] = wartość;`

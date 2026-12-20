@@ -5,7 +5,9 @@ use std::ffi::{CStr, CString};
 use std::path::Path;
 use std::sync::Once;
 
-use llvm_sys::core::{LLVMCreateMemoryBufferWithContentsOfFile, LLVMDisposeMemoryBuffer, LLVMDisposeMessage};
+use llvm_sys::core::{
+    LLVMCreateMemoryBufferWithContentsOfFile, LLVMDisposeMemoryBuffer, LLVMDisposeMessage,
+};
 use llvm_sys::target::*;
 use llvm_sys::target_machine::*;
 
@@ -71,7 +73,10 @@ unsafe fn take_message(message: *mut libc_char) -> String {
     if message.is_null() {
         return String::new();
     }
-    let text = unsafe { CStr::from_ptr(message) }.to_string_lossy().trim_end().to_string();
+    let text = unsafe { CStr::from_ptr(message) }
+        .to_string_lossy()
+        .trim_end()
+        .to_string();
     unsafe { LLVMDisposeMessage(message) };
     text
 }
@@ -87,12 +92,21 @@ pub fn host_triple() -> String {
 
 impl Target {
     /// `triple` — platforma docelowa, domyślnie ta, na której działa kompilator.
-    /// `position_independent` — kod relokowalny (PIE), jak w zwykłych programach systemowych.
-    pub fn new(triple: Option<&str>, optimization: OptLevel, position_independent: bool) -> Result<Target, String> {
+    /// `for_this_machine` — program uruchomi się tutaj, więc może używać wszystkich możliwości
+    /// procesora (inaczej: ogólny model procesora). Kod jest zawsze relokowalny (PIC).
+    pub fn new(
+        triple: Option<&str>,
+        optimization: OptLevel,
+        for_this_machine: bool,
+    ) -> Result<Target, String> {
         initialize_llvm();
         let host = host_triple();
         let requested = triple.unwrap_or(&host);
-        let normalized = unsafe { take_message(LLVMNormalizeTargetTriple(CString::new(requested).unwrap().as_ptr())) };
+        let normalized = unsafe {
+            take_message(LLVMNormalizeTargetTriple(
+                CString::new(requested).unwrap().as_ptr(),
+            ))
+        };
         let triple_c = CString::new(normalized.clone()).unwrap();
 
         let mut target = std::ptr::null_mut();
@@ -103,14 +117,19 @@ impl Target {
         }
 
         // Dla własnej maszyny korzystamy ze wszystkich możliwości procesora; dla innych — ogólny model.
-        let (cpu, features) = if normalized == host {
-            unsafe { (take_message(LLVMGetHostCPUName()), take_message(LLVMGetHostCPUFeatures())) }
+        let (cpu, features) = if normalized == host && for_this_machine {
+            unsafe {
+                (
+                    take_message(LLVMGetHostCPUName()),
+                    take_message(LLVMGetHostCPUFeatures()),
+                )
+            }
         } else {
             ("generic".to_string(), String::new())
         };
         let cpu = CString::new(cpu).unwrap();
         let features = CString::new(features).unwrap();
-        let relocation = if position_independent { LLVMRelocMode::LLVMRelocPIC } else { LLVMRelocMode::LLVMRelocStatic };
+        let relocation = LLVMRelocMode::LLVMRelocPIC;
 
         let machine = unsafe {
             LLVMCreateTargetMachine(
@@ -132,7 +151,11 @@ impl Target {
             LLVMDisposeTargetData(data);
             text
         };
-        Ok(Target { machine, triple: normalized, data_layout })
+        Ok(Target {
+            machine,
+            triple: normalized,
+            data_layout,
+        })
     }
 
     pub fn architecture(&self) -> Architecture {
@@ -164,7 +187,12 @@ impl Target {
         use llvm_sys::transforms::pass_builder::*;
         unsafe {
             let options = LLVMCreatePassBuilderOptions();
-            let error = LLVMRunPasses(llvm.module, level.pass_pipeline().as_ptr(), self.machine, options);
+            let error = LLVMRunPasses(
+                llvm.module,
+                level.pass_pipeline().as_ptr(),
+                self.machine,
+                options,
+            );
             LLVMDisposePassBuilderOptions(options);
             if error.is_null() {
                 return Ok(());
@@ -178,11 +206,24 @@ impl Target {
 
     /// Zapisuje plik obiektowy (`.o`) albo asembler (`.s`).
     pub fn emit(&self, llvm: &Llvm, path: &Path, assembly: bool) -> Result<(), String> {
-        let path_c = CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
-        let kind = if assembly { LLVMCodeGenFileType::LLVMAssemblyFile } else { LLVMCodeGenFileType::LLVMObjectFile };
+        let path_c =
+            CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+        let kind = if assembly {
+            LLVMCodeGenFileType::LLVMAssemblyFile
+        } else {
+            LLVMCodeGenFileType::LLVMObjectFile
+        };
         let mut error = std::ptr::null_mut();
         // LLVM przyjmuje `char*`, ale nie zmienia napisu.
-        let failed = unsafe { LLVMTargetMachineEmitToFile(self.machine, llvm.module, path_c.as_ptr().cast_mut(), kind, &mut error) };
+        let failed = unsafe {
+            LLVMTargetMachineEmitToFile(
+                self.machine,
+                llvm.module,
+                path_c.as_ptr().cast_mut(),
+                kind,
+                &mut error,
+            )
+        };
         if failed != 0 {
             return Err(unsafe { take_message(error) });
         }
@@ -199,8 +240,10 @@ impl Drop for Target {
 // ---------- pliki `.xrb` (bitcode LLVM) i `.ll` ----------
 
 pub fn write_bitcode(llvm: &Llvm, path: &Path) -> Result<(), String> {
-    let path_c = CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
-    let failed = unsafe { llvm_sys::bit_writer::LLVMWriteBitcodeToFile(llvm.module, path_c.as_ptr()) };
+    let path_c =
+        CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+    let failed =
+        unsafe { llvm_sys::bit_writer::LLVMWriteBitcodeToFile(llvm.module, path_c.as_ptr()) };
     if failed != 0 {
         return Err(format!("cannot write `{}`", path.display()));
     }
@@ -209,18 +252,28 @@ pub fn write_bitcode(llvm: &Llvm, path: &Path) -> Result<(), String> {
 
 /// Wczytuje moduł z pliku `.xrb`.
 pub fn read_bitcode(context: &Context, path: &Path) -> Result<Llvm, String> {
-    let path_c = CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+    let path_c =
+        CString::new(path.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
     unsafe {
         let mut buffer = std::ptr::null_mut();
         let mut message = std::ptr::null_mut();
-        if LLVMCreateMemoryBufferWithContentsOfFile(path_c.as_ptr(), &mut buffer, &mut message) != 0 {
-            return Err(format!("cannot read `{}`: {}", path.display(), take_message(message)));
+        if LLVMCreateMemoryBufferWithContentsOfFile(path_c.as_ptr(), &mut buffer, &mut message) != 0
+        {
+            return Err(format!(
+                "cannot read `{}`: {}",
+                path.display(),
+                take_message(message)
+            ));
         }
         let mut module = std::ptr::null_mut();
-        let failed = llvm_sys::bit_reader::LLVMParseBitcodeInContext2(context.raw, buffer, &mut module);
+        let failed =
+            llvm_sys::bit_reader::LLVMParseBitcodeInContext2(context.raw, buffer, &mut module);
         LLVMDisposeMemoryBuffer(buffer);
         if failed != 0 {
-            return Err(format!("`{}` is not a valid .xrb (LLVM bitcode) file", path.display()));
+            return Err(format!(
+                "`{}` is not a valid .xrb (LLVM bitcode) file",
+                path.display()
+            ));
         }
         Ok(Llvm::from_module(context, module))
     }
@@ -231,10 +284,19 @@ pub fn parse_ir(context: &Context, name: &str, text: &str) -> Result<Llvm, Strin
     use llvm_sys::core::LLVMCreateMemoryBufferWithMemoryRangeCopy;
     unsafe {
         let name_c = CString::new(name).unwrap();
-        let buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(text.as_ptr().cast(), text.len(), name_c.as_ptr());
+        let buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(
+            text.as_ptr().cast(),
+            text.len(),
+            name_c.as_ptr(),
+        );
         let mut module = std::ptr::null_mut();
         let mut message = std::ptr::null_mut();
-        let failed = llvm_sys::ir_reader::LLVMParseIRInContext2(context.raw, buffer, &mut module, &mut message);
+        let failed = llvm_sys::ir_reader::LLVMParseIRInContext2(
+            context.raw,
+            buffer,
+            &mut module,
+            &mut message,
+        );
         LLVMDisposeMemoryBuffer(buffer);
         if failed != 0 {
             return Err(take_message(message));

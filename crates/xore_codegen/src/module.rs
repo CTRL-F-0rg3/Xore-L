@@ -27,8 +27,20 @@ pub struct ModuleGen<'p> {
 }
 
 impl<'p> ModuleGen<'p> {
-    pub fn new(context: &Context, name: &str, program: &'p hir::Program, types: &'p Types, runtime: Runtime) -> Self {
-        ModuleGen { llvm: Llvm::new(context, name), program, types, runtime, strings: HashMap::new() }
+    pub fn new(
+        context: &Context,
+        name: &str,
+        program: &'p hir::Program,
+        types: &'p Types,
+        runtime: Runtime,
+    ) -> Self {
+        ModuleGen {
+            llvm: Llvm::new(context, name),
+            program,
+            types,
+            runtime,
+            strings: HashMap::new(),
+        }
     }
 
     /// Generuje wszystkie funkcje z ciałem należące do modułu `module`.

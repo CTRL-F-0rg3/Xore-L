@@ -21,8 +21,9 @@
 use std::fmt;
 
 use xore_ast::{
-    Function, FunctionBody, FunctionClause, FunctionDefinition, FunctionForm, FunctionModifiers, HeaderClause,
-    Ident, Param, ParamMode, Path, PathSegment, Pattern, PatternKind, ReturnType, Type, TypeKind,
+    Function, FunctionBody, FunctionClause, FunctionDefinition, FunctionForm, FunctionModifiers,
+    HeaderClause, Ident, Param, ParamMode, Path, PathSegment, Pattern, PatternKind, ReturnType,
+    Type, TypeKind,
 };
 use xore_diagnostics::{Diagnostic, E0100, E0102, E0103, E0104};
 use xore_lexer::{Keyword, TokenKind};
@@ -60,7 +61,9 @@ impl Parser {
                 TokenKind::Keyword(Keyword::Inline) => modifiers.is_inline = true,
                 TokenKind::Keyword(Keyword::Async) => modifiers.is_async = true,
                 TokenKind::Keyword(Keyword::Extern) => modifiers.is_extern = true,
-                TokenKind::Keyword(Keyword::Const) if self.const_is_modifier() => modifiers.is_const = true,
+                TokenKind::Keyword(Keyword::Const) if self.const_is_modifier() => {
+                    modifiers.is_const = true
+                }
                 _ => return modifiers,
             }
             self.bump();
@@ -70,7 +73,9 @@ impl Parser {
     fn const_is_modifier(&self) -> bool {
         matches!(
             self.nth_kind(1),
-            TokenKind::Keyword(Keyword::Fn | Keyword::Pure | Keyword::Inline | Keyword::Async | Keyword::Extern)
+            TokenKind::Keyword(
+                Keyword::Fn | Keyword::Pure | Keyword::Inline | Keyword::Async | Keyword::Extern
+            )
         )
     }
 
@@ -84,7 +89,12 @@ impl Parser {
         } else {
             FunctionForm::Single(self.parse_function_definition(&name)?)
         };
-        Ok(Function { modifiers, name, generics, form })
+        Ok(Function {
+            modifiers,
+            name,
+            generics,
+            form,
+        })
     }
 
     fn parse_function_definition(&mut self, name: &Ident) -> ParseResult<FunctionDefinition> {
@@ -102,7 +112,13 @@ impl Parser {
         let header = self.parse_header_clauses()?;
         let returns = self.parse_return_type(name);
         let body = self.parse_function_body()?;
-        Ok(FunctionDefinition { parameter_lists, variadic, header, returns, body })
+        Ok(FunctionDefinition {
+            parameter_lists,
+            variadic,
+            header,
+            returns,
+            body,
+        })
     }
 
     /// `(a : i32, b : str = "x")`, ewentualnie z `...` na końcu: `(format : str, ...)`.
@@ -132,8 +148,18 @@ impl Parser {
         if self.at_keyword(Keyword::SelfValue) {
             let span = self.bump().span;
             let pattern = binding("self", span);
-            let ty = if self.eat(&TokenKind::Colon) { Some(self.parse_type()?) } else { None };
-            return Ok(Param { pattern, mode, ty, default: None, span: self.span_since(start) });
+            let ty = if self.eat(&TokenKind::Colon) {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            return Ok(Param {
+                pattern,
+                mode,
+                ty,
+                default: None,
+                span: self.span_since(start),
+            });
         }
 
         let name = self.expect_ident("a parameter name")?;
@@ -147,10 +173,26 @@ impl Parser {
             self.report(error);
             None
         };
-        let default = if self.eat(&TokenKind::Eq) { Some(self.parse_expr()?) } else { None };
+        let default = if self.eat(&TokenKind::Eq) {
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
 
-        let pattern = Pattern { span: name.span, kind: PatternKind::Binding { name, mutable: false } };
-        Ok(Param { pattern, mode, ty, default, span: self.span_since(start) })
+        let pattern = Pattern {
+            span: name.span,
+            kind: PatternKind::Binding {
+                name,
+                mutable: false,
+            },
+        };
+        Ok(Param {
+            pattern,
+            mode,
+            ty,
+            default,
+            span: self.span_since(start),
+        })
     }
 
     /// `mut` albo `own` przed nazwą parametru. `own` nie jest słowem kluczowym: znaczy coś
@@ -160,7 +202,10 @@ impl Parser {
             return ParamMode::Mut;
         }
         let is_own = matches!(self.kind(), TokenKind::Ident(name) if name == "own")
-            && matches!(self.nth_kind(1), TokenKind::Ident(_) | TokenKind::Keyword(Keyword::SelfValue));
+            && matches!(
+                self.nth_kind(1),
+                TokenKind::Ident(_) | TokenKind::Keyword(Keyword::SelfValue)
+            );
         if is_own {
             self.bump();
             return ParamMode::Own;
@@ -182,7 +227,9 @@ impl Parser {
                 TokenKind::Keyword(Keyword::Requires | Keyword::Ensures) => {
                     (ClauseGroup::Contracts, vec![self.parse_contract()?])
                 }
-                TokenKind::Keyword(Keyword::Where) => (ClauseGroup::Where, vec![self.parse_where()?]),
+                TokenKind::Keyword(Keyword::Where) => {
+                    (ClauseGroup::Where, vec![self.parse_where()?])
+                }
                 _ => break,
             };
             let span = self.span_since(start);
@@ -206,7 +253,8 @@ impl Parser {
     /// `if (warunek) { ... } else if (warunek) { ... }` — bez końcowego `else`.
     fn parse_guards(&mut self) -> ParseResult<Vec<HeaderClause>> {
         let mut guards = vec![self.parse_guard()?];
-        while self.at_keyword(Keyword::Else) && self.nth_kind(1) == &TokenKind::Keyword(Keyword::If) {
+        while self.at_keyword(Keyword::Else) && self.nth_kind(1) == &TokenKind::Keyword(Keyword::If)
+        {
             self.bump(); // `else`
             guards.push(self.parse_guard()?);
         }
@@ -246,15 +294,27 @@ impl Parser {
 
         if self.eat(&TokenKind::Eq) {
             let value = self.parse_condition()?;
-            let otherwise = if self.eat_keyword(Keyword::Else) { Some(self.parse_block()?) } else { None };
-            return Ok(HeaderClause::WhereValue { name, ty, value, otherwise });
+            let otherwise = if self.eat_keyword(Keyword::Else) {
+                Some(self.parse_block()?)
+            } else {
+                None
+            };
+            return Ok(HeaderClause::WhereValue {
+                name,
+                ty,
+                value,
+                otherwise,
+            });
         }
 
         let mut bounds = vec![self.type_into_bound(ty)?];
         while self.eat(&TokenKind::Plus) {
             bounds.push(self.parse_type_path()?);
         }
-        Ok(HeaderClause::WhereBound { parameter: name, bounds })
+        Ok(HeaderClause::WhereBound {
+            parameter: name,
+            bounds,
+        })
     }
 
     fn type_into_bound(&mut self, ty: Type) -> ParseResult<Path> {
@@ -276,18 +336,28 @@ impl Parser {
     fn parse_return_type(&mut self, function: &Ident) -> ReturnType {
         if self.eat_arrow() {
             if let Ok(ty) = self.parse_type() {
-                let error = if self.eat(&TokenKind::Bang) { self.parse_type().ok() } else { None };
+                let error = if self.eat(&TokenKind::Bang) {
+                    self.parse_type().ok()
+                } else {
+                    None
+                };
                 return ReturnType { ty, error };
             }
         } else {
             let missing_at = self.previous_span().after();
             let error = Diagnostic::error(&E0102, missing_at)
                 .label("expected `-> Type` here")
-                .secondary(function.span, format!("function `{}` has no return type", function.name))
+                .secondary(
+                    function.span,
+                    format!("function `{}` has no return type", function.name),
+                )
                 .suggestion("if it returns nothing, write:", "-> unit");
             self.report(error);
         }
-        ReturnType { ty: unit_type(self.previous_span()), error: None }
+        ReturnType {
+            ty: unit_type(self.previous_span()),
+            error: None,
+        }
     }
 
     /// `{ ... }`, `= wyrażenie;` albo `;`.
@@ -314,14 +384,22 @@ impl Parser {
         let mut clauses = Vec::new();
         while self.at(&TokenKind::Pipe) {
             let start = self.bump().span;
-            let parameters =
-                self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_clause_parameter)?;
+            let parameters = self.parse_delimited(
+                TokenKind::LParen,
+                TokenKind::RParen,
+                Self::parse_clause_parameter,
+            )?;
             let returns = self.parse_return_type(name);
             let body = match self.kind() {
                 TokenKind::Eq | TokenKind::LBrace => self.parse_function_body()?,
                 _ => return Err(self.unexpected("`=` or `{` with the clause body")),
             };
-            clauses.push(FunctionClause { parameters, returns, body, span: self.span_since(start) });
+            clauses.push(FunctionClause {
+                parameters,
+                returns,
+                body,
+                span: self.span_since(start),
+            });
         }
         Ok(clauses)
     }
@@ -330,19 +408,50 @@ impl Parser {
     fn parse_clause_parameter(&mut self) -> ParseResult<Param> {
         let start = self.span();
         let pattern = self.parse_single_pattern()?;
-        let ty = if self.eat(&TokenKind::Colon) { Some(self.parse_type()?) } else { None };
-        Ok(Param { pattern, mode: ParamMode::Borrow, ty, default: None, span: self.span_since(start) })
+        let ty = if self.eat(&TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        Ok(Param {
+            pattern,
+            mode: ParamMode::Borrow,
+            ty,
+            default: None,
+            span: self.span_since(start),
+        })
     }
 }
 
 fn binding(name: &str, span: Span) -> Pattern {
-    let name = Ident { name: name.to_string(), span };
-    Pattern { span, kind: PatternKind::Binding { name, mutable: false } }
+    let name = Ident {
+        name: name.to_string(),
+        span,
+    };
+    Pattern {
+        span,
+        kind: PatternKind::Binding {
+            name,
+            mutable: false,
+        },
+    }
 }
 
 /// Typ `unit` wstawiany, gdy w kodzie go brakuje (po zgłoszeniu błędu).
 fn unit_type(span: Span) -> Type {
-    let ident = Ident { name: "unit".to_string(), span };
-    let path = Path { segments: vec![PathSegment { ident, generics: Vec::new() }], span };
-    Type { kind: TypeKind::Path(path), span }
+    let ident = Ident {
+        name: "unit".to_string(),
+        span,
+    };
+    let path = Path {
+        segments: vec![PathSegment {
+            ident,
+            generics: Vec::new(),
+        }],
+        span,
+    };
+    Type {
+        kind: TypeKind::Path(path),
+        span,
+    }
 }

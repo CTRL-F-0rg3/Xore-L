@@ -41,36 +41,36 @@ pub enum TokenKind {
     RBrace,   // }
 
     // ----- interpunkcja -----
-    Comma,     // ,
-    Semicolon, // ;
-    Colon,     // :
+    Comma,      // ,
+    Semicolon,  // ;
+    Colon,      // :
     ColonColon, // ::
-    Dot,       // .
-    DotDot,    // ..
-    DotDotEq,  // ..=
+    Dot,        // .
+    DotDot,     // ..
+    DotDotEq,   // ..=
     /// `...` — dowolna liczba dalszych argumentów w `extern fn` (np. `printf`)
-    Ellipsis,  // ...
-    Arrow,     // ->
-    FatArrow,  // =>
-    PipeGt,    // |>
-    Question,  // ?
+    Ellipsis, // ...
+    Arrow,      // ->
+    FatArrow,   // =>
+    PipeGt,     // |>
+    Question,   // ?
     QuestionQuestion, // ??
     QuestionDot, // ?.
 
     // ----- operatory -----
-    Plus,    // +
-    Minus,   // -
-    Star,    // *
+    Plus,     // +
+    Minus,    // -
+    Star,     // *
     StarStar, // **
-    Slash,   // /
-    Percent, // %
-    Amp,     // &
-    Pipe,    // |
-    Caret,   // ^
-    Tilde,   // ~
-    Bang,    // !
-    Shl,     // <<
-    Shr,     // >>  (parser rozbija na dwa `>` przy zamykaniu generyków, np. `A<B<C>>`)
+    Slash,    // /
+    Percent,  // %
+    Amp,      // &
+    Pipe,     // |
+    Caret,    // ^
+    Tilde,    // ~
+    Bang,     // !
+    Shl,      // <<
+    Shr,      // >>  (parser rozbija na dwa `>` przy zamykaniu generyków, np. `A<B<C>>`)
 
     // ----- porównania -----
     EqEq,  // ==
@@ -163,7 +163,10 @@ pub(crate) const OPERATORS: &[(&str, TokenKind)] = {
 impl TokenKind {
     /// Symbol operatora, np. `"->"` dla `Arrow`. Dla innych tokenów `None`.
     pub fn symbol(&self) -> Option<&'static str> {
-        OPERATORS.iter().find(|(_, kind)| kind == self).map(|(symbol, _)| *symbol)
+        OPERATORS
+            .iter()
+            .find(|(_, kind)| kind == self)
+            .map(|(symbol, _)| *symbol)
     }
 }
 
@@ -219,7 +222,9 @@ fn escape(text: &str, quote: char) -> String {
                 escaped.push('\\');
                 escaped.push(c);
             }
-            c if (c as u32) < 0x20 || c as u32 == 0x7F => escaped.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c if (c as u32) < 0x20 || c as u32 == 0x7F => {
+                escaped.push_str(&format!("\\u{{{:x}}}", c as u32))
+            }
             c => escaped.push(c),
         }
     }
@@ -334,7 +339,10 @@ const KEYWORDS: &[(&str, Keyword)] = {
 impl Keyword {
     /// Szuka słowa kluczowego o podanym zapisie, np. `"fn"` -> `Some(Keyword::Fn)`.
     pub fn lookup(text: &str) -> Option<Keyword> {
-        KEYWORDS.iter().find(|(word, _)| *word == text).map(|(_, keyword)| *keyword)
+        KEYWORDS
+            .iter()
+            .find(|(word, _)| *word == text)
+            .map(|(_, keyword)| *keyword)
     }
 
     /// Zapis słowa kluczowego w kodzie, np. `Keyword::Fn` -> `"fn"`.

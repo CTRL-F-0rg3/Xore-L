@@ -17,7 +17,10 @@ impl Parser {
         while self.eat(&TokenKind::Pipe) {
             alternatives.push(self.parse_single_pattern()?);
         }
-        Ok(Pattern { kind: PatternKind::Or(alternatives), span: self.span_since(start) })
+        Ok(Pattern {
+            kind: PatternKind::Or(alternatives),
+            span: self.span_since(start),
+        })
     }
 
     /// Wzorzec bez `|` — w parametrach, `let` i `for`, gdzie `|` znaczy co innego.
@@ -34,9 +37,15 @@ impl Parser {
             | TokenKind::Str(_)
             | TokenKind::Char(_)
             | TokenKind::Minus
-            | TokenKind::Keyword(Keyword::True | Keyword::False) => self.parse_literal_or_range_pattern()?,
+            | TokenKind::Keyword(Keyword::True | Keyword::False) => {
+                self.parse_literal_or_range_pattern()?
+            }
             TokenKind::LParen => {
-                let mut elements = self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_pattern)?;
+                let mut elements = self.parse_delimited(
+                    TokenKind::LParen,
+                    TokenKind::RParen,
+                    Self::parse_pattern,
+                )?;
                 if elements.len() == 1 {
                     elements.pop().expect("sprawdzona długość").kind // `(x)` to po prostu `x`
                 } else {
@@ -46,13 +55,19 @@ impl Parser {
             TokenKind::Keyword(Keyword::Mut) => {
                 self.bump();
                 let name = self.expect_ident("a variable name after `mut`")?;
-                PatternKind::Binding { name, mutable: true }
+                PatternKind::Binding {
+                    name,
+                    mutable: true,
+                }
             }
             _ if self.at_path_start() => self.parse_path_pattern()?,
             _ => return Err(self.unexpected("a pattern")),
         };
 
-        Ok(Pattern { kind, span: self.span_since(start) })
+        Ok(Pattern {
+            kind,
+            span: self.span_since(start),
+        })
     }
 
     /// `0`, `-1`, `"a"`, `'c'`, `true`, a także zakresy `1..=9`.
@@ -65,7 +80,11 @@ impl Parser {
         };
         self.bump();
         let end = self.parse_pattern_literal()?;
-        Ok(PatternKind::Range { start: Box::new(start), end: Box::new(end), inclusive })
+        Ok(PatternKind::Range {
+            start: Box::new(start),
+            end: Box::new(end),
+            inclusive,
+        })
     }
 
     /// Pojedynczy literał we wzorcu, opcjonalnie z minusem.
@@ -73,8 +92,14 @@ impl Parser {
         let start = self.span();
         if self.eat(&TokenKind::Minus) {
             let number = self.parse_literal()?;
-            let kind = ExprKind::Unary { op: UnaryOp::Negate, operand: Box::new(number) };
-            return Ok(Expr { kind, span: self.span_since(start) });
+            let kind = ExprKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(number),
+            };
+            return Ok(Expr {
+                kind,
+                span: self.span_since(start),
+            });
         }
         self.parse_literal()
     }
@@ -84,14 +109,18 @@ impl Parser {
         let path = self.parse_simple_path()?;
 
         if self.at(&TokenKind::LParen) {
-            let fields = self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_pattern)?;
+            let fields =
+                self.parse_delimited(TokenKind::LParen, TokenKind::RParen, Self::parse_pattern)?;
             return Ok(PatternKind::TupleStruct { path, fields });
         }
         if self.at(&TokenKind::LBrace) {
             return self.parse_struct_pattern(path);
         }
         match path.as_single_name() {
-            Some(name) => Ok(PatternKind::Binding { name: name.clone(), mutable: false }),
+            Some(name) => Ok(PatternKind::Binding {
+                name: name.clone(),
+                mutable: false,
+            }),
             None => Ok(PatternKind::Path(path)),
         }
     }
@@ -108,13 +137,21 @@ impl Parser {
                 break;
             }
             let name: Ident = self.expect_ident("a field name")?;
-            let pattern = if self.eat(&TokenKind::Colon) { Some(self.parse_pattern()?) } else { None };
+            let pattern = if self.eat(&TokenKind::Colon) {
+                Some(self.parse_pattern()?)
+            } else {
+                None
+            };
             fields.push(FieldPattern { name, pattern });
             if !self.eat(&TokenKind::Comma) {
                 break;
             }
         }
         self.expect_closing(&TokenKind::RBrace, open)?;
-        Ok(PatternKind::Struct { path, fields, has_rest })
+        Ok(PatternKind::Struct {
+            path,
+            fields,
+            has_rest,
+        })
     }
 }

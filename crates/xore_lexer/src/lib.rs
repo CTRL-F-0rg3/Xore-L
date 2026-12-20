@@ -23,5 +23,5 @@ mod literals;
 mod token;
 
 pub use highlight::SyntaxHighlighter;
-pub use lexer::{tokenize, tokenize_at, LexOutput};
-pub use token::{dump, Keyword, Token, TokenKind};
+pub use lexer::{LexOutput, tokenize, tokenize_at};
+pub use token::{Keyword, Token, TokenKind, dump};
