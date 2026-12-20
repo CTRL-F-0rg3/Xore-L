@@ -278,7 +278,13 @@ impl Build<'_> {
                     _ if wants_elf => artifact("elf"),
                     _ => work_dir.join(format!("{}.elf", self.name)),
                 };
-                self.link(&sources, &object, &elf, LinkKind::Freestanding, &program.link_arguments)?;
+                self.link(
+                    &sources,
+                    &object,
+                    &elf,
+                    LinkKind::Freestanding,
+                    &program.link_arguments,
+                )?;
                 if wants_elf {
                     produced.push(elf.clone());
                 }
@@ -359,7 +365,10 @@ impl Build<'_> {
         for error in errors {
             eprint!("{}", renderer.render(error));
         }
-        eprint!("{}", renderer.render_summary(errors.len(), &self.name));
+        // Bez błędów z kodu (np. nie da się przeczytać pliku) komunikat już wypisano.
+        if !errors.is_empty() {
+            eprint!("{}", renderer.render_summary(errors.len(), &self.name));
+        }
         None
     }
 

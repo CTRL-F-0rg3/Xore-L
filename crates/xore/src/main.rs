@@ -50,6 +50,10 @@ fn main() -> ExitCode {
             print_usage();
             ExitCode::SUCCESS
         }
+        Some("version" | "--version" | "-V") => {
+            println!("{}", version_line());
+            ExitCode::SUCCESS
+        }
         Some("build") => build(rest),
         Some("run") => run(rest),
         Some("check") => check(rest),
@@ -65,12 +69,17 @@ fn main() -> ExitCode {
     }
 }
 
-fn print_usage() {
-    println!(
+/// Np. `xore 0.1.0 (LLVM 23.1.5)`.
+fn version_line() -> String {
+    format!(
         "xore {} (LLVM {})",
         env!("CARGO_PKG_VERSION"),
         xore_codegen::llvm_version()
-    );
+    )
+}
+
+fn print_usage() {
+    println!("{}", version_line());
     println!();
     println!("usage:");
     println!("  xore build <main.xore>   build a program (see `xore build --help`)");
@@ -80,6 +89,7 @@ fn print_usage() {
     println!("  xore tokens <files...>   print the tokens of each file");
     println!("  xore ast <files...>      print the syntax tree of each file");
     println!("  xore modules <main.xore> print the modules a program loads");
+    println!("  xore --version           print the version");
 }
 
 // ---------- komendy ----------

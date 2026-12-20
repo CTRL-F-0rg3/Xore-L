@@ -314,6 +314,7 @@ fn selfhost_matches_rust_front_end() {
         "selfhost/tests/errors/parser.xore",
         "selfhost/tests/errors/format.xore",
         "selfhost/tests/errors/recovery.xore",
+        "selfhost/tests/errors/no_newline.xro",
     ];
     for command in ["tokens", "ast"] {
         for file in files {
@@ -426,6 +427,200 @@ fn selfhost_matches_rust_front_end() {
     // Pliki z błędami muszą faktycznie dawać błędy, inaczej test niczego nie sprawdza.
     let broken = repository().join("selfhost/tests/errors/parser.xore");
     assert!(!xore(&["ast", broken.to_str().unwrap()]).stderr.is_empty());
+}
+
+/// Wszystkie pliki w katalogu (rekurencyjnie), ścieżki względem niego, posortowane.
+fn files_in(directory: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for entry in std::fs::read_dir(&current).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path.strip_prefix(directory).unwrap().to_path_buf());
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// `build` w selfhost daje to samo co `xore build`: te same komunikaty i te same bajty
+/// w każdym pliku (moduły `.xrb`, `.o`, `.ll`, program, `.elf`, `.bin`, nagłówek `--lib`).
+/// Na końcu selfhost kompiluje sam siebie — wynik musi być identyczny z wersją z Rust.
+#[test]
+fn selfhost_builds_the_same_files_as_rust() {
+    let out = out_dir("selfhost_build");
+    let main = repository().join("selfhost").join("main.xore");
+    let compiler = out.join("compiler");
+    let output = xore(&[
+        "build",
+        main.to_str().unwrap(),
+        "--out-dir",
+        compiler.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let selfhost = compiler.join("main");
+    let library = repository().join("lib");
+
+    let library_source = out.join("mathx.xro");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(
+        &library_source,
+        "public const LIMIT : i32 = 10;\n\
+         public struct Point { public x : i32, public y : i32 }\n\
+         public fn add(a : i32, b : i32 = 2) -> i32 = a + b;\n\
+         public fn fib | (0) -> u64 = 0;\n\
+                      | (n : u64) -> u64 = n + fib(n - 1);\n\
+         impl Point { public fn sum(self) -> i32 = self.x + self.y; }\n",
+    )
+    .unwrap();
+
+    let kernel = repository().join("kernel");
+    let script = kernel.join("linker.ld");
+    let mut cases: Vec<(String, PathBuf, Vec<&str>)> = vec![
+        (
+            "hello".into(),
+            repository().join("examples/hello/main.xore"),
+            vec!["--emit", "exe,ll,obj"],
+        ),
+        (
+            "features".into(),
+            repository().join("examples/features/main.xore"),
+            vec!["--emit", "exe,asm,xrb", "-O0"],
+        ),
+        (
+            "lists".into(),
+            repository().join("examples/lists/main.xore"),
+            vec!["-O3"],
+        ),
+        (
+            "enums".into(),
+            repository().join("examples/enums/main.xore"),
+            vec!["--name", "app"],
+        ),
+        (
+            "bare".into(),
+            repository().join("examples/bare/main.xore"),
+            vec!["--emit", "exe,elf,bin"],
+        ),
+        ("library".into(), library_source.clone(), vec!["--lib"]),
+    ];
+    // Jądro potrzebuje `kernel/lib/limine/lib.xrb` z kernel/build.sh (nie ma go w repozytorium).
+    if kernel.join("lib/limine/lib.xrb").is_file() {
+        cases.push((
+            "kernel".into(),
+            kernel.join("main.xore"),
+            vec!["--emit", "elf", "--linker-script", script.to_str().unwrap()],
+        ));
+    }
+    // Czas w `Finished in 0.05s` jest jedyną dozwoloną różnicą.
+    let normalize = |text: &[u8], directory: &Path| -> String {
+        String::from_utf8_lossy(text)
+            .replace(directory.to_str().unwrap(), "OUT")
+            .lines()
+            .map(|line| match line.find("Finished in") {
+                Some(at) => line[..at].to_string() + "Finished",
+                None => line.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for (name, input, extra) in &cases {
+        let mut results = Vec::new();
+        for (who, program) in [
+            ("rust", Path::new(env!("CARGO_BIN_EXE_xore"))),
+            ("selfhost", &selfhost),
+        ] {
+            let directory = out.join(format!("{name}-{who}"));
+            let output = Command::new(program)
+                .arg("build")
+                .arg(input)
+                .arg("--out-dir")
+                .arg(&directory)
+                .args(extra)
+                .env("NO_COLOR", "1")
+                .env("XORE_LIB", &library)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{who} {name}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            results.push((normalize(&output.stdout, &directory), directory));
+        }
+        let (rust_stdout, rust_dir) = &results[0];
+        let (selfhost_stdout, selfhost_dir) = &results[1];
+        assert_eq!(
+            rust_stdout, selfhost_stdout,
+            "different `build` messages for {name}"
+        );
+        let files = files_in(rust_dir);
+        assert!(!files.is_empty());
+        assert_eq!(files, files_in(selfhost_dir), "different files for {name}");
+        for file in files {
+            assert!(
+                std::fs::read(rust_dir.join(&file)).unwrap()
+                    == std::fs::read(selfhost_dir.join(&file)).unwrap(),
+                "{name}: {} differs",
+                file.display()
+            );
+        }
+    }
+
+    // Błąd w kodzie: te same komunikaty i kod wyjścia.
+    let broken = repository().join("selfhost/tests/sema/types.xore");
+    let rust = xore(&[
+        "build",
+        broken.to_str().unwrap(),
+        "--out-dir",
+        out.join("broken").to_str().unwrap(),
+    ]);
+    let from_selfhost = Command::new(&selfhost)
+        .args([
+            "build",
+            broken.to_str().unwrap(),
+            "--out-dir",
+            out.join("broken").to_str().unwrap(),
+        ])
+        .env("NO_COLOR", "1")
+        .env("XORE_LIB", &library)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&rust.stderr),
+        String::from_utf8_lossy(&from_selfhost.stderr)
+    );
+    assert_eq!(rust.status.code(), from_selfhost.status.code());
+
+    // Selfhost kompiluje sam siebie: ten sam program co z kompilatora w Rust.
+    let stage2 = out.join("stage2");
+    let output = Command::new(&selfhost)
+        .args([
+            "build",
+            main.to_str().unwrap(),
+            "--out-dir",
+            stage2.to_str().unwrap(),
+        ])
+        .env("XORE_LIB", &library)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        std::fs::read(&selfhost).unwrap() == std::fs::read(stage2.join("main")).unwrap(),
+        "the selfhost compiled by itself differs from the one compiled by Rust"
+    );
 }
 
 #[test]

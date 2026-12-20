@@ -81,13 +81,14 @@ public fn from_module(context : usize, module : usize) -> Llvm =
 // Tekstowa postać modułu (`.ll`).
 public fn to_ir_text(l : Llvm) -> str = llvm_c::message_text(llvm_c::LLVMPrintModuleToString(l.module));
 
-// Sprawdza poprawność modułu; przy błędzie zwraca opis od LLVM.
-public fn verify(l : Llvm) -> unit ! str {
+// Sprawdza poprawność modułu: `none` — poprawny, inaczej opis błędu od LLVM.
+public fn verify(l : Llvm) -> str? {
     let mut message : usize = 0;
     let failed : i32 = llvm_c::LLVMVerifyModule(l.module, RETURN_STATUS_ACTION, message);
     if failed != 0 {
-        fail llvm_c::message_text(message);
+        return some(llvm_c::message_text(message));
     }
+    none
 }
 
 public fn set_target(l : Llvm, triple : str, data_layout : str) -> unit {

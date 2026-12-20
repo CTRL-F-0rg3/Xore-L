@@ -63,6 +63,79 @@ zostanie wypisany, a program zakończy się kodem 1.
 
 # Kompilator xore
 
+## Instalacja
+
+Na Linuksie wystarczy jeden skrypt z katalogu głównego repozytorium (potrzebne są: Rust/`cargo`,
+LLVM, kompilator C do linkowania programów, a dla `.elf`/`.bin` — `ld.lld`):
+
+```sh
+./install.sh
+```
+
+Skrypt buduje kompilator i instaluje go w `~/.local`:
+
+| ścieżka | co to jest |
+|---|---|
+| `~/.local/bin/xore` | polecenie `xore` (dowiązanie) |
+| `~/.local/lib/xore/bin/xore` | sam kompilator |
+| `~/.local/lib/xore/lib/` | biblioteki `core` i `std` |
+| `~/.local/share/doc/xore/` | ten podręcznik |
+
+Jeśli `~/.local/bin` nie ma w `PATH`, skrypt dopisuje go do `~/.bashrc` i `~/.zshrc`
+(w bloku `# >>> xore >>>`). Terminal otwarty przed instalacją ma jeszcze stary `PATH` —
+wystarczy w nim wpisać `exec $SHELL` albo otworzyć nowy. Instaluje też wtyczki
+do edytorów, które znajdzie w systemie (patrz niżej).
+
+| opcja | znaczenie |
+|---|---|
+| `--prefix /usr/local` | inny katalog instalacji (wtedy przez `sudo`) |
+| `--no-editors` | bez wtyczek do edytorów |
+| `--no-path` | bez zmian w plikach startowych powłoki |
+| `--selfhost` | także `xore-selfhost` — kompilator napisany w xore |
+
+Odinstalowanie: `./uninstall.sh` (z tym samym `--prefix`). Biblioteki można też wskazać
+zmienną `XORE_LIB`, a kompilator C i linker — zmiennymi `XORE_CC` i `XORE_LD`.
+
+## Edytory
+
+Wtyczki są w katalogu `editors/`; `editors/install.sh` instaluje je osobno
+(`--link` — dowiązania do repozytorium, `--uninstall` — usunięcie).
+
+| edytor | gdzie trafia wtyczka | co daje |
+|---|---|---|
+| vim, neovim | `~/.vim/pack/xore/start/xore`, `~/.local/share/nvim/site/pack/xore/start/xore` | kolory składni, wcięcia, komentarze, `:make` |
+| LazyVim (lazy.nvim) | dodatkowo `~/.config/nvim/lua/plugins/xore.lua` | to samo + ikona plików w mini.icons |
+| VS Code, VSCodium | rozszerzenie `xore-lang.xore` (plik `.vsix`) | kolory składni, ikona plików, nawiasy, komentarze, `$xore` |
+
+Pliki `.xore`, `.xro` i `.xrh` rozpoznawane są automatycznie. Podświetlane są słowa kluczowe,
+typy, stałe, liczby, napisy razem z sekwencjami ucieczki, wartości `{...}` w `f"..."`
+(jako zwykły kod), dyrektywy `#included` i komentarze (także zagnieżdżone `/* */`).
+
+lazy.nvim nie ładuje zwykłych pakietów vima, dlatego przy LazyVim skrypt dopisuje xore do
+listy wtyczek (plik `lua/plugins/xore.lua`, usuwany przez `--uninstall`).
+
+Ikona plików xore w VS Code działa z domyślnym motywem ikon (Seti) i z każdym motywem, który
+nie ma własnej ikony dla xore.
+
+W vim/neovim `:make` uruchamia `xore build` dla bieżącego pliku, a błędy trafiają na listę
+quickfix (`:copen`, `:cnext`). W VS Code dopasowanie błędów `$xore` podpina się do zadania
+w `.vscode/tasks.json`:
+
+```text
+{
+  "version": "2.0.0",
+  "tasks": [{
+    "label": "xore build",
+    "type": "shell",
+    "command": "xore build ${file}",
+    "group": { "kind": "build", "isDefault": true },
+    "problemMatcher": "$xore"
+  }]
+}
+```
+
+Wtedy `Ctrl+Shift+B` buduje program, a błędy pojawiają się w kodzie i w panelu „Problems”.
+
 ## Polecenia
 
 | polecenie | co robi |
@@ -74,6 +147,7 @@ zostanie wypisany, a program zakończy się kodem 1.
 | `xore tokens pliki...` | wypisuje tokeny (dla narzędzi i nauki) |
 | `xore ast pliki...` | wypisuje drzewo składni |
 | `xore modules main.xore` | wypisuje moduły i biblioteki, które program wczytuje |
+| `xore --version` | wersja kompilatora i LLVM |
 
 ## Opcje budowania
 
@@ -95,6 +169,23 @@ Rodzaje wyników `--emit`:
 - `elf` — statyczny ELF bez systemu operacyjnego (tylko `core`),
 - `bin` — surowy obraz pamięci zrobiony z `.elf` (np. dla bootloadera albo mikrokontrolera),
 - `xrb`, `ll`, `asm`, `obj` — pliki pośrednie: bitcode, tekst LLVM IR, asembler, plik obiektowy.
+
+## Kompilator napisany w xore
+
+W katalogu `selfhost/` jest drugi kompilator, napisany w samym xore. Ma te same polecenia
+`build` i `run`, te same opcje i daje te same pliki (bajt w bajt) co `xore`. Kompiluje
+też sam siebie.
+
+```text
+./install.sh --selfhost                     # instaluje go jako xore-selfhost
+xore-selfhost build main.xore               # jak xore build
+xore-selfhost run main.xore -- argumenty    # jak xore run
+xore-selfhost build main.xore --emit elf,bin --linker-script linker.ld
+```
+
+Bez instalacji: `cd selfhost && xore build main.xore`, a potem `selfhost/build/main build ...`.
+Kompilator w Rust zostaje — buduje pierwszą wersję selfhosta i służy do porównań
+(`selfhost/compare.sh build`).
 
 ## Jak wyglądają błędy
 

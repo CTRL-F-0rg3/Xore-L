@@ -1,7 +1,9 @@
-// Kompilator xore napisany w xore (selfhost). Na razie lekser, parser i loader.
+// Kompilator xore napisany w xore (selfhost): od leksera po plik wykonywalny.
 //
 // Użycie:
 //     xore build selfhost/main.xore
+//     selfhost/build/main build <main.xore> [opcje] — program, `.elf`, `.bin`..., jak `xore build`
+//     selfhost/build/main run <main.xore> [opcje] [-- argumenty] — buduje i uruchamia, jak `xore run`
 //     selfhost/build/main tokens <pliki...>   — tokeny w formacie `xore tokens`
 //     selfhost/build/main ast <pliki...>      — drzewo składni w formacie `xore ast`
 //     selfhost/build/main check <pliki...>    — tylko błędy, jak `xore check`
@@ -35,10 +37,16 @@ use crate::sema::analyzer::{Analyzer, AnalyzeOptions};
 use crate::sema::collect;
 use crate::codegen::llvm;
 use crate::codegen::types;
+use crate::codegen::gen;
+use crate::driver::build;
+use crate::driver::link;
+use crate::driver::options;
+use crate::driver::options::{BuildOptions, Emit};
 use crate::text::format;
 use crate::text::path;
 use crate::text::position;
 use crate::text::position::LineTracker;
+use crate::text::os_error;
 use crate::text::stderr;
 
 fn main() -> i32 {
@@ -57,6 +65,8 @@ fn main() -> i32 {
         "check" => check(paths),
         "modules" => print_modules(paths),
         "analyze" => analyze(paths),
+        "build" => build_command(paths),
+        "run" => run_command(paths),
         _ => {
             stderr::write_str(f"error: unknown command `{command}`\n");
             print_usage();
@@ -67,6 +77,8 @@ fn main() -> i32 {
 
 fn print_usage() -> unit {
     print("usage:");
+    print("  main build <main.xore> [options]   build a program (see `main build --help`)");
+    print("  main run <main.xore> [options]     build and run a program");
     print("  main tokens <files...>   print the tokens of each file");
     print("  main ast <files...>      print the syntax tree of each file");
     print("  main check <files...>    check the syntax of each file");
@@ -173,7 +185,7 @@ fn print_modules(args : [str]) -> i32 {
     let name : str = path::file_stem(input);
     let options : LoadOptions = LoadOptions {
         crate_name: name,
-        library_paths: library_paths(input),
+        library_paths: build::library_paths(input),
         implicit_modules: [["std", "io"], ["std", "rt"], ["std", "fmt"]],
     };
     let program : Loader = loader::load(input, options) ?? return 1;
@@ -226,7 +238,7 @@ fn analyze(args : [str]) -> i32 {
     let name : str = path::file_stem(input);
     let options : LoadOptions = LoadOptions {
         crate_name: name,
-        library_paths: library_paths(input),
+        library_paths: build::library_paths(input),
         implicit_modules: [["std", "io"], ["std", "rt"], ["std", "fmt"]],
     };
     let program : Loader = loader::load(input, options) ?? return 1;
@@ -251,45 +263,64 @@ fn analyze(args : [str]) -> i32 {
     1
 }
 
+// `build`: cały kompilator, jak `xore build`.
+fn build_command(args : [str]) -> i32 {
+    let options : BuildOptions = parse_build_options(args) ?? return 1;
+    match build::build(options) {
+        some(_) => 0,
+        none => 1,
+    }
+}
+
+// `run`: buduje program (`exe`) i uruchamia go z argumentami po `--`, jak `xore run`.
+fn run_command(args : [str]) -> i32 {
+    let mut options : BuildOptions = parse_build_options(args) ?? return 1;
+    options.emit = [Emit::Exe];
+    let built : build::Built = build::build(options) ?? return 1;
+    let executable : str = built.executable ?? return 1;
+
+    build::status("Running", executable);
+    let mut command : str = link::shell_quote(executable);
+    for argument in options.program_arguments {
+        command = f"{command} {link::shell_quote(argument)}";
+    }
+    // Najpierw nasze `Compiling`/`Running`, potem wyjście programu.
+    fflush(0);
+    let status : i32 = system(command);
+    if status < 0 {
+        stderr::write_str(f"cannot run {executable}\n");
+        return 1;
+    }
+    // Jak w powłoce: kod wyjścia w bitach 8..15, numer sygnału w bitach 0..6.
+    let signal : i32 = status & 127;
+    if signal != 0 {
+        stderr::write_str(f"the program was killed by a signal (signal: {signal})\n");
+        return 1;
+    }
+    (status >> 8) & 255
+}
+
+extern fn system(command : str) -> i32;
+// `fflush(NULL)` opróżnia bufory wszystkich strumieni.
+extern fn fflush(stream : usize) -> i32;
+
+fn parse_build_options(args : [str]) -> BuildOptions? {
+    for arg in args {
+        if arg == "--help" or arg == "-h" {
+            io::write_str(options::BUILD_HELP);
+            return none;
+        }
+    }
+    let mut error : str = "";
+    let parsed : BuildOptions = options::parse(args, error) ?? {
+        stderr::write_str(f"error: {error}\n\n");
+        stderr::write_str(options::BUILD_HELP);
+        return none;
+    };
+    some(parsed)
+}
+
 // ---------- pomocnicze ----------
-
-// Katalogi bibliotek dla programu `input`: najpierw `lib/` obok pliku głównego, potem `core`/`std`.
-fn library_paths(input : str) -> [str] {
-    let mut paths : [str] = [path::join(path::parent(input), "lib")];
-    match bundled_library_dir() {
-        some(bundled) => paths.push(bundled),
-        none => stderr::write_str(
-            "warning: the bundled libraries (core, std) were not found; set XORE_LIB to their directory\n",
-        ),
-    }
-    paths
-}
-
-// Katalog z bibliotekami `core` i `std`. Szukamy kolejno: `$XORE_LIB`,
-// `<katalog programu>/../lib` (instalacja), `<katalog programu>/../../lib` (`selfhost/build`).
-fn bundled_library_dir() -> str? {
-    let mut candidates : [str] = [];
-    match env::var("XORE_LIB") {
-        some(directory) => candidates.push(directory),
-        none => {}
-    }
-    match fs::canonicalize("/proc/self/exe") {
-        some(program) => {
-            let program_dir : str = path::parent(program);
-            candidates.push(path::join(program_dir, "../lib"));
-            candidates.push(path::join(program_dir, "../../lib"));
-        }
-        none => {}
-    }
-    for directory in candidates {
-        for library in ["core", "std"] {
-            if fs::is_file(path::join(path::join(directory, library), "lib.xro")) {
-                return some(fs::canonicalize(directory) ?? directory);
-            }
-        }
-    }
-    none
-}
 
 // Wczytuje pliki źródłowe i nagłówki (`.xrb` to już skompilowany kod — nie ma czego sprawdzać).
 fn load_sources(paths : [str]) -> [SourceFile]? {
@@ -314,7 +345,8 @@ fn load_sources(paths : [str]) -> [SourceFile]? {
             ""
         };
         if read_failed {
-            stderr::write_str(f"cannot read {path}: the file cannot be opened\n");
+            let reason : str = os_error::last();
+            stderr::write_str(f"cannot read {path}: {reason}\n");
             return none;
         }
         files.push(source::new(path, text));

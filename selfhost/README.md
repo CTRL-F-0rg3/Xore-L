@@ -4,6 +4,11 @@ Drugi kompilator, pisany równolegle z kompilatorem w Rust (`crates/`). Kompilat
 nie usuwamy. To on (stage0) buduje ten program. Służy też jako wzór: każdy etap w xore
 musi dawać dokładnie te same wyniki co odpowiadający mu kod w Rust.
 
+Selfhost jest kompletnym kompilatorem: `build` i `run` robią to samo co `xore build`
+i `xore run` (program, `.elf`, `.bin`, `.ll`, `.s`, `.o`, `.xrb`, `--lib`), a wszystkie
+powstałe pliki są bajt w bajt takie same jak z kompilatora w Rust. Selfhost kompiluje też
+sam siebie: stage1 (zbudowany przez Rust), stage2 i stage3 to ten sam plik.
+
 ## Budowanie i uruchamianie
 
 ```sh
@@ -14,6 +19,22 @@ cd selfhost && ../target/release/xore build main.xore
 ./build/main check plik.xore          # tylko lekser i parser
 ./build/main modules main.xore        # moduły wczytane przez loader, jak `xore modules`
 ./build/main analyze main.xore        # loader + sema: te same błędy co `xore build`
+./build/main build app/main.xore      # cały kompilator: te same opcje co `xore build`
+./build/main build k.xore --emit elf,bin --linker-script linker.ld
+./build/main run app/main.xore -- a b # buduje i uruchamia, jak `xore run`
+./build/main build --help             # wszystkie opcje
+```
+
+Zainstalowany przez `./install.sh --selfhost` jest dostępny jako `xore-selfhost`
+(`xore-selfhost build main.xore`). Biblioteki `core`/`std` znajduje tak jak `xore`:
+`$XORE_LIB`, `<katalog programu>/../lib` albo `<katalog programu>/../../lib`.
+
+Selfhost buduje sam siebie (stage2) — wynik jest identyczny z programem z Rust:
+
+```sh
+cd selfhost
+./build/main build main.xore --out-dir /tmp/stage2
+cmp build/main /tmp/stage2/main       # bez różnic
 ```
 
 Porównanie z kompilatorem w Rust na wszystkich plikach `.xro`/`.xore`/`.xrh` w repozytorium:
@@ -24,6 +45,8 @@ selfhost/compare.sh ast               # parser
 selfhost/compare.sh ast plik1.xore    # wybrane pliki
 selfhost/compare.sh modules           # loader, na wszystkich `main.xore`
 selfhost/compare.sh analyze           # sema: `main.xore` i programy z tests/sema
+selfhost/compare.sh build             # całe budowanie: komunikaty i każdy plik bajt w bajt
+XORE_BUILD_FLAGS="-O0 --emit ll" selfhost/compare.sh build   # z innymi opcjami
 ```
 
 Skrypt porównuje stdout, stderr (komunikaty o błędach) i kod wyjścia. Pliki z celowymi
@@ -34,13 +57,29 @@ Programy z błędami analizy: `tests/sema/` (nazwy, typy, wywołania, sterowanie
 elementy, `main`, moduły i nagłówki) — razem ponad 120 błędów E02xx–E04xx.
 Kolory też są takie same, co można sprawdzić przez `script -qc "..." /dev/null`.
 
-Ten sam test działa w `cargo test` (`selfhost_matches_rust_front_end`).
+Te same testy działają w `cargo test`: `selfhost_matches_rust_front_end` (lekser, parser,
+loader, sema) i `selfhost_builds_the_same_files_as_rust` (przykłady, jądro Limine, `--lib`,
+błędy i kompilacja samego siebie).
 
 ## Układ
 
 | plik                    | co robi                                          | odpowiednik w Rust              |
 |-------------------------|--------------------------------------------------|---------------------------------|
-| `main.xore`             | wiersz poleceń (`tokens`, `ast`, `check`, `modules`) | `crates/xore/src/main.rs`   |
+| `main.xore`             | wiersz poleceń (`tokens`, `ast`, `check`, `modules`, `analyze`, `build`, `run`) | `crates/xore/src/main.rs` |
+| `driver/options.xro`    | opcje `build`/`run` (`--emit`, `-o`, `--target`...) | `crates/xore/src/options.rs` |
+| `driver/build.xro`      | przebieg budowania, artefakty, komunikaty        | `crates/xore/src/build.rs`      |
+| `driver/header.xro`     | nagłówek `.xrh` dla `--lib`                      | `crates/xore/src/header.rs`     |
+| `driver/link.xro`       | linkowanie: `cc` (program), `ld.lld` (`.elf`)    | `crates/xore_link/src/lib.rs`   |
+| `driver/elf2bin.xro`    | `.elf` → `.bin` (surowy obraz pamięci)           | `xore_link/src/elf2bin.rs`      |
+| `codegen/compile.xro`   | generowanie, zapis `.xrb`, łączenie modułów      | `xore_codegen/src/lib.rs`       |
+| `codegen/target.xro`    | platforma docelowa, optymalizacja, zapis plików  | `xore_codegen/src/target.rs`    |
+| `codegen/entry.xro`     | `main` / `_start`, funkcje czasu działania       | `xore_codegen/src/entry.rs`     |
+| `codegen/gen.xro`       | stan generatora, funkcje, instrukcje, zasięgi    | `xore_codegen/src/function.rs`  |
+| `codegen/expressions.xro` | wyrażenia, operatory, przypisania, `f"..."`    | `xore_codegen/src/expr.rs`      |
+| `codegen/control.xro`   | `if`, `match`, pętle, `?`, `catch`, `??`         | `xore_codegen/src/control.rs`   |
+| `codegen/glue.xro`      | zwalnianie, kopiowanie, porównywanie wartości    | `xore_codegen/src/glue.rs`      |
+| `codegen/types.xro`     | typy xore w LLVM                                 | `xore_codegen/src/types.rs`     |
+| `codegen/llvm.xro`      | cienka warstwa nad LLVM C API (`lib/llvm_c`)     | `llvm-sys`                      |
 | `loader/loader.xro`     | wczytywanie modułów, bibliotek i nagłówków       | `crates/xore_loader`            |
 | `sema/types.xro`        | typy (tabela, `TypeId` = indeks), nazwy typów    | `xore_sema/src/types.rs`        |
 | `sema/hir.xro`          | HIR: węzły w listach (`a.hir`), funkcje, ciała   | `xore_sema/src/hir.rs`          |
@@ -58,6 +97,7 @@ Ten sam test działa w `cargo test` (`selfhost_matches_rust_front_end`).
 | `diagnostics/render.xro`| wypisywanie błędu z fragmentem kodu i `^^^`      | `xore_diagnostics/src/render.rs`|
 | `diagnostics/highlight.xro` | kolorowanie kodu w komunikatach              | `xore_diagnostics/src/highlight.rs` |
 | `text/stderr.xro`       | pisanie na stderr                                | (`eprint!`)                     |
+| `text/os_error.xro`     | opis błędu systemu (`errno`)                     | (`std::io::Error`)              |
 | `lexer/token.xro`       | rodzaje tokenów, słowa kluczowe, operatory       | `xore_lexer/src/token.rs`       |
 | `lexer/cursor.xro`      | czytanie tekstu znak po znaku                    | `xore_lexer/src/cursor.rs`      |
 | `lexer/lexer.xro`       | główna pętla, komentarze, nazwy, operatory       | `xore_lexer/src/lexer.rs`       |
@@ -107,8 +147,8 @@ Ten sam test działa w `cargo test` (`selfhost_matches_rust_front_end`).
 - `xore modules main.xore`: loader jak w `xore build` i lista modułów (ścieżka, rodzaj,
   pochodzenie, plik), `#included` i gotowych `.xrb`; błędy na stderr.
 - `std::fs`: `exists`, `is_file`, `is_dir`, `canonicalize`; `std::env`: `var`.
-- Różnica: gdy pliku nie da się przeczytać, selfhost pisze „the file cannot be opened”
-  zamiast komunikatu systemu.
+- Gdy pliku nie da się przeczytać, oba piszą komunikat systemu
+  („No such file or directory (os error 2)”).
 
 ## Co dodaliśmy do stage0 (Rust) dla parsera
 
@@ -143,7 +183,17 @@ Ten sam test działa w `cargo test` (`selfhost_matches_rust_front_end`).
 4. **Loader** — gotowe (to samo `xore modules`, także błędy E0200–E0202).
 5. **Sema** — gotowe (te same błędy co `xore build`; 120/120 losowo zepsutych wersji
    selfhosta daje identyczne stderr).
-6. **Generator kodu** przez LLVM C API wołane przez `extern fn`. Wskaźniki LLVM
-   (`LLVMModuleRef`...) jako `usize`, napisy dla C przez `xore_c_string`.
-7. **stage1**: kompilator w xore zbudowany przez Rust kompiluje sam siebie (stage2).
-   Wyniki stage1 i stage2 muszą być identyczne.
+6. **Generator kodu** — gotowe. LLVM C API wołane przez `extern fn`, wskaźniki LLVM
+   (`LLVMModuleRef`...) jako `usize`. Ta sama kolejność wywołań LLVM co w Rust, więc
+   IR jest identyczny (także nazwy bloków i zmiennych).
+7. **Sterownik** (`build`, `run`, linkowanie, `.bin`, `--lib`) — gotowe.
+8. **stage1 → stage2 → stage3** — gotowe: wszystkie trzy to ten sam plik.
+
+## Jak selfhost obchodzi braki języka
+
+- Nie ma odczytu komunikatu błędu z `T ! E` (`catch` bez nazwy), więc funkcje, których
+  błąd trzeba pokazać, zwracają `T?` i zapisują opis w parametrze `mut error : str`,
+  albo zwracają `str?` (`none` — udało się).
+- Nie ma wskaźników: bajty spod adresu z C (`timespec`, `errno`) czytamy jako napisy
+  (`xore_pointer_text(adres + i)`; pusty napis to bajt zero). Pliki binarne (`.elf`) czytamy
+  bajt po bajcie (`fgetc`) do `[u8]`, bo `str` nie może zawierać bajtu zero.

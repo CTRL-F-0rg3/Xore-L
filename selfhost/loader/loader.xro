@@ -34,6 +34,7 @@ use crate::parser::parser;
 use crate::parser::parser::Parser;
 use crate::syntax::ast::{Ast, IncludeTarget, ItemKind, Module, UseTree, UseTreeKind};
 use crate::text::path;
+use crate::text::os_error;
 use crate::text::stderr;
 
 // Plik główny biblioteki: `lib/<nazwa>/lib.xro`.
@@ -284,7 +285,8 @@ fn load_file(mut loader : Loader, file : str, own module_path : [str], kind : Mo
         ""
     };
     if read_failed {
-        stderr::write_str(f"cannot read {file}: the file cannot be opened\n");
+        let reason : str = os_error::last();
+        stderr::write_str(f"cannot read {file}: {reason}\n");
         return none;
     }
     let file_id : usize = loader.files.len();

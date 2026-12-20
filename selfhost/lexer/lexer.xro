@@ -202,7 +202,12 @@ fn directive(mut lexer : Lexer) -> TokenKind {
 fn operator(mut lexer : Lexer, c : char) -> TokenKind {
     let lengths : [usize; 3] = [3, 2, 1];
     for length in lengths {
-        let kind : TokenKind = token::operator(lexer.cursor.next_bytes(length));
+        // Przy końcu pliku `next_bytes` zwraca mniej bajtów — wtedy ta długość nie pasuje.
+        let candidate : str = lexer.cursor.next_bytes(length);
+        if candidate.len() != length {
+            continue;
+        }
+        let kind : TokenKind = token::operator(candidate);
         if not is_invalid(kind) {
             lexer.cursor.pos += length;
             return kind;
