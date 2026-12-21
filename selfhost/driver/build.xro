@@ -23,6 +23,7 @@ use import std::io;
 use crate::codegen::compile;
 use crate::codegen::compile::{Compilation, Linked};
 use crate::codegen::target;
+use crate::config::project;
 use crate::diagnostics::diagnostic;
 use crate::diagnostics::diagnostic::Diagnostic;
 use crate::diagnostics::render;
@@ -30,6 +31,8 @@ use crate::diagnostics::render::Renderer;
 use crate::diagnostics::source::SourceFile;
 use crate::driver::elf2bin;
 use crate::driver::elf2bin::BinImage;
+use crate::driver::fasm;
+use crate::driver::fasm::Assembled;
 use crate::driver::header;
 use crate::driver::link;
 use crate::driver::link::{LinkError, LinkKind, LinkRequest};
@@ -42,6 +45,7 @@ use crate::sema::analyzer::{Analyzer, AnalyzeOptions};
 use crate::sema::collect;
 use crate::text::path;
 use crate::text::stderr;
+use crate::syntax::macros;
 use crate::text::status;
 
 // Wynik udanego budowania.
@@ -68,8 +72,17 @@ struct FlavorResult {
     executable : str?,
 }
 
-public fn build(options : BuildOptions) -> Built? {
+public fn build(given : BuildOptions) -> Built? {
     let started : u64 = now_nanoseconds();
+    // `xore.toml`, `target.json`, `proc.xml`, `ins.xml` (config/project.xro).
+    let mut config_error : str = "";
+    let options : BuildOptions = project::resolve(given.clone(), config_error) ?? {
+        let d : Diagnostic = diagnostic::global("E0503").note(config_error);
+        let renderer : Renderer = Renderer { colors: render::should_use_colors() };
+        let no_files : [SourceFile] = [];
+        render::render(renderer, no_files, d);
+        return none;
+    };
     let name : str = options.name ?? path::file_stem(options.input);
     let out_dir : str = options.out_dir ?? path::join(path::parent(options.input), "build");
     let state : Build = Build {
@@ -131,14 +144,20 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         library_paths: state.library_paths.clone(),
         implicit_modules: implicit_modules(hosted),
     };
-    let program : Loader = loader::load(options.input, load_options) ?? return none;
+    let mut program : Loader = loader::load(options.input, load_options) ?? return none;
+    macros::expand(program);
     if program.errors.len() > 0 {
         report(state, program.files, program.errors);
         return none;
     }
 
     // 2. analiza
-    let mut a : Analyzer = analyzer::new(AnalyzeOptions { require_main: not options.library, std_available: hosted });
+    let mut a : Analyzer = analyzer::new(AnalyzeOptions {
+        require_main: not options.library,
+        std_available: hosted,
+        asm_instructions: options.asm_instructions.clone(),
+        asm_registers: options.asm_registers.clone(),
+    });
     collect::run(a, program);
     if a.errors.len() > 0 {
         report(state, program.files, a.errors);
@@ -149,6 +168,8 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
     let codegen_options : compile::Options = compile::Options {
         hosted,
         target: options.target,
+        cpu: options.cpu,
+        features: options.features,
         optimization: options.optimization,
         with_entry: not options.library,
         include_libraries: not options.library,
@@ -246,13 +267,32 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         }
     }
 
+    // Bloki `fasm { }` spoza funkcji: osobne pliki obiektowe z FASM.
+    let assembled : Assembled = fasm::assemble(a, work_dir);
+    match assembled.error {
+        some(message) => {
+            report_global(state, program.files, "E0502", message);
+            return none;
+        }
+        none => {}
+    }
+    let mut objects : [str] = [object];
+    for extra in assembled.objects {
+        objects.push(extra);
+    }
+    // Zadania `async` to wątki systemu.
+    let mut extra_arguments : [str] = [];
+    if a.uses_async {
+        extra_arguments.push("-pthread");
+    }
+
     // 6. linkowanie
     let mut executable : str? = none;
     if hosted and options::wants(options, Emit::Exe) {
         let extension : str = if target::is_windows(linked.machine) { ".exe" } else { "" };
         let default_path : str = path::join(state.out_dir, f"{state.name}{extension}");
         let output : str = options.output ?? default_path;
-        if not link_object(state, program, object, output, LinkKind::Hosted) {
+        if not link_object(state, program, objects, extra_arguments, output, LinkKind::Hosted) {
             return none;
         }
         produced.push(output);
@@ -268,7 +308,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
                 none => {}
             }
         }
-        if not link_object(state, program, object, elf, LinkKind::Freestanding) {
+        if not link_object(state, program, objects, [], elf, LinkKind::Freestanding) {
             return none;
         }
         if wants_elf {
@@ -300,7 +340,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
 }
 
 // Linkuje plik obiektowy; przy błędzie wypisuje go i zwraca `false`.
-fn link_object(state : Build, program : Loader, object : str, output : str, kind : LinkKind) -> bool {
+fn link_object(state : Build, program : Loader, objects : [str], extra_arguments : [str], output : str, kind : LinkKind) -> bool {
     let parent : str = path::parent(output);
     if parent.len() > 0 {
         compile::create_dir_all(parent);
@@ -309,11 +349,15 @@ fn link_object(state : Build, program : Loader, object : str, output : str, kind
         LinkKind::Hosted => true,
         LinkKind::Freestanding => false,
     };
+    let mut arguments : [str] = program.link_arguments.clone();
+    for argument in extra_arguments {
+        arguments.push(argument);
+    }
     let request : LinkRequest = LinkRequest {
-        objects: [object],
+        objects: objects.clone(),
         output,
         kind,
-        arguments: program.link_arguments.clone(),
+        arguments,
         script: state.options.linker_script,
         target: state.options.target,
     };

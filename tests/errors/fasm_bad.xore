@@ -1,0 +1,4 @@
+fasm {
+    mov rax,
+}
+fn main() -> unit {}

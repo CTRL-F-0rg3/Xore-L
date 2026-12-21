@@ -1,0 +1,38 @@
+$ xore build tests/errors/macro_bad.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0418]: invalid macro
+--> tests/errors/macro_bad.xore:2:8
+    |
+  1> !makro square(x) = x * x;
+  2> !makro square(y) = y;
+    |        ^^^^^^ macro `square` is defined more than once
+  3> !makro forever(x) = forever(x) + 1;
+    |
+= help: macros are visible in the whole project, so their names must be unique
+= docs: run xore explain E0418 for a detailed explanation
+
+error[E0418]: invalid macro
+--> tests/errors/macro_bad.xore:6:19
+    |
+  5> fn main() -> unit {
+  6>     let a : i32 = square(2, 3);
+    |                   ^^^^^^^^^^^^ macro `square` takes 1 argument(s), but 2 were given
+  7>     let b : i32 = forever(1);
+    |
+= note: defined as `!makro square(x)`
+= docs: run xore explain E0418 for a detailed explanation
+
+error[E0418]: invalid macro
+--> tests/errors/macro_bad.xore:7:19
+    |
+  6>     let a : i32 = square(2, 3);
+  7>     let b : i32 = forever(1);
+    |                   ^^^^^^^^^^ macro `forever` expands into itself more than 64 times
+  8> }
+    |
+= note: a macro is pasted in at compile time, so a macro that calls itself never ends
+= docs: run xore explain E0418 for a detailed explanation
+
+error: could not compile `macro_bad` due to 3 previous errors

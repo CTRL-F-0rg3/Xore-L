@@ -1,0 +1,278 @@
+// Tekst wstawki `fasm { }` → kod dla asemblera LLVM (składnia Intel).
+//
+// Piszemy jak w FASM, a LLVM dostaje:
+// - `{x}` (zmienna xore) jako operand `$N`,
+// - `byte [...]`, `dword [...]`... jako `byte ptr [...]` (tak zapisuje rozmiar składnia LLVM),
+// - bez komentarzy `; ...`, ze znakiem `$` podwojonym (`$$` — tak LLVM zapisuje dolara),
+// - listę rejestrów, które kod zmienia (żeby kompilator nie trzymał w nich swoich wartości).
+//
+// Instrukcje z `ins.xml` (np. `halt` → `cli` + `hlt`) są rozwijane najpierw, linia po linii.
+
+use crate::sema::analyzer::AsmInstruction;
+use crate::sema::check;
+use crate::sema::check::Checker;
+use crate::sema::hir::LocalId;
+use crate::text::chars;
+
+// Linie, których pierwsze słowo to instrukcja z `ins.xml`, zastępuje jej treść.
+public fn expand_instructions(instructions : [AsmInstruction], text : str) -> str {
+    if instructions.len() == 0 {
+        return text;
+    }
+    let mut result : str = "";
+    let mut line_start : usize = 0;
+    while line_start <= text.len() {
+        let mut line_end : usize = line_start;
+        while line_end < text.len() and text[line_end] != '\n' as u8 {
+            line_end += 1;
+        }
+        let line : str = text[line_start..line_end];
+        let word : str = first_word(line);
+        let mut replaced : bool = false;
+        for instruction in instructions {
+            if instruction.name == word {
+                result = f"{result}{instruction.text}";
+                replaced = true;
+                break;
+            }
+        }
+        if not replaced {
+            result = f"{result}{line}";
+        }
+        if line_end < text.len() {
+            result = f"{result}\n";
+        }
+        line_start = line_end + 1;
+    }
+    result
+}
+
+fn first_word(line : str) -> str {
+    let mut start : usize = 0;
+    while start < line.len() and (line[start] == ' ' as u8 or line[start] == '\t' as u8) {
+        start += 1;
+    }
+    let mut end : usize = start;
+    while end < line.len() and chars::is_identifier_continue(line[end] as char) {
+        end += 1;
+    }
+    line[start..end]
+}
+
+// Kod dla LLVM. `locals[i]` dostaje numer operandu `numbers[i]`.
+public fn template(source : str, c : Checker, locals : [LocalId], numbers : [usize]) -> str {
+    let mut result : str = "";
+    let mut position : usize = 0;
+    let mut quote : u8 = 0;
+    while position < source.len() {
+        let byte : u8 = source[position];
+        if quote != 0 {
+            result = f"{result}{source[position..position + 1]}";
+            if byte == quote or byte == '\n' as u8 {
+                quote = 0;
+            }
+            position += 1;
+            continue;
+        }
+        if byte == '\'' as u8 or byte == '"' as u8 {
+            quote = byte;
+            result = f"{result}{source[position..position + 1]}";
+            position += 1;
+            continue;
+        }
+        if byte == ';' as u8 {
+            // komentarz FASM do końca linii
+            while position < source.len() and source[position] != '\n' as u8 {
+                position += 1;
+            }
+            continue;
+        }
+        if byte == '$' as u8 {
+            result = f"{result}$$";
+            position += 1;
+            continue;
+        }
+        if byte == '{' as u8 {
+            let end : usize = word_end(source, position + 1);
+            if end > position + 1 and end < source.len() and source[end] == '}' as u8 {
+                match number_of(c, source[position + 1..end], locals, numbers) {
+                    some(number) => {
+                        result = f"{result}${number}";
+                        position = end + 1;
+                        continue;
+                    }
+                    none => {}
+                }
+            }
+        }
+        if chars::is_identifier_start(byte as char) {
+            let end : usize = word_end(source, position);
+            let word : str = source[position..end];
+            result = f"{result}{word}";
+            position = end;
+            if is_size_keyword(lower(word)) and next_is_bracket(source, end) {
+                result = f"{result} ptr";
+            }
+            continue;
+        }
+        result = f"{result}{source[position..position + 1]}";
+        position += 1;
+    }
+    result
+}
+
+fn number_of(c : Checker, name : str, locals : [LocalId], numbers : [usize]) -> usize? {
+    let local : LocalId = check::lookup_local(c, name) ?? return none;
+    for index in 0..locals.len() {
+        if locals[index] == local {
+            return some(numbers[index]);
+        }
+    }
+    none
+}
+
+fn word_end(text : str, start : usize) -> usize {
+    let mut end : usize = start;
+    while end < text.len() and chars::is_identifier_continue(text[end] as char) {
+        end += 1;
+    }
+    end
+}
+
+fn is_size_keyword(word : str) -> bool = match word {
+    "byte" => true,
+    "word" => true,
+    "dword" => true,
+    "qword" => true,
+    "tword" => true,
+    "xword" => true,
+    "yword" => true,
+    "zword" => true,
+    _ => false,
+};
+
+// Czy za słowem (po spacjach) stoi `[`?
+fn next_is_bracket(text : str, start : usize) -> bool {
+    let mut index : usize = start;
+    while index < text.len() and (text[index] == ' ' as u8 or text[index] == '\t' as u8) {
+        index += 1;
+    }
+    index < text.len() and text[index] == '[' as u8
+}
+
+fn lower(word : str) -> str {
+    let mut result : str = "";
+    for index in 0..word.len() {
+        let byte : u8 = word[index];
+        if byte >= 'A' as u8 and byte <= 'Z' as u8 {
+            result = f"{result}{(byte + 32) as char}";
+        } else {
+            result = f"{result}{word[index..index + 1]}";
+        }
+    }
+    result
+}
+
+// ---------- rejestry ----------
+
+// Rejestry, które kod zmienia (albo czyta — dla bezpieczeństwa traktujemy tak samo), w zapisie
+// dla LLVM: `rax`, `r8`, `xmm3`... `rsp` pomijamy: stosem zarządza kompilator.
+// `extra` — dodatkowe nazwy rejestrów z `proc.xml`.
+public fn clobbered_registers(source : str, extra : [str]) -> [str] {
+    let mut found : [str] = [];
+    let mut position : usize = 0;
+    while position < source.len() {
+        let byte : u8 = source[position];
+        if byte == ';' as u8 {
+            while position < source.len() and source[position] != '\n' as u8 {
+                position += 1;
+            }
+            continue;
+        }
+        if byte == '{' as u8 {
+            // `{x}` to operand, nie rejestr
+            let end : usize = word_end(source, position + 1);
+            position = if end < source.len() and source[end] == '}' as u8 { end + 1 } else { position + 1 };
+            continue;
+        }
+        if chars::is_identifier_start(byte as char) {
+            let end : usize = word_end(source, position);
+            let word : str = lower(source[position..end]);
+            let mut register : str? = canonical_register(word);
+            for name in extra {
+                if name == word {
+                    register = some(word);
+                }
+            }
+            match register {
+                some(name) => {
+                    let mut seen : bool = false;
+                    for existing in found {
+                        if existing == name {
+                            seen = true;
+                        }
+                    }
+                    if not seen {
+                        found.push(name);
+                    }
+                }
+                none => {}
+            }
+            position = end;
+            continue;
+        }
+        position += 1;
+    }
+    found
+}
+
+// Pełna nazwa rejestru x86-64 dla każdej jego części: `al`, `ax`, `eax` → `rax`.
+fn canonical_register(word : str) -> str? {
+    match word {
+        "rax" | "eax" | "ax" | "al" | "ah" => return some("rax"),
+        "rbx" | "ebx" | "bx" | "bl" | "bh" => return some("rbx"),
+        "rcx" | "ecx" | "cx" | "cl" | "ch" => return some("rcx"),
+        "rdx" | "edx" | "dx" | "dl" | "dh" => return some("rdx"),
+        "rsi" | "esi" | "si" | "sil" => return some("rsi"),
+        "rdi" | "edi" | "di" | "dil" => return some("rdi"),
+        "rbp" | "ebp" | "bp" | "bpl" => return some("rbp"),
+        _ => {}
+    }
+    // r8..r15 z przyrostkami d/w/b
+    if word.len() >= 2 and word[0] == 'r' as u8 and chars::is_ascii_digit(word[1] as char) {
+        let mut end : usize = 1;
+        while end < word.len() and chars::is_ascii_digit(word[end] as char) {
+            end += 1;
+        }
+        let number : str = word[1..end];
+        let suffix : str = word[end..word.len()];
+        let valid_number : bool = number == "8" or number == "9" or number == "10" or number == "11" or number == "12"
+            or number == "13" or number == "14" or number == "15";
+        let valid_suffix : bool = suffix == "" or suffix == "d" or suffix == "w" or suffix == "b";
+        if valid_number and valid_suffix {
+            return some(f"r{number}");
+        }
+        return none;
+    }
+    // xmm0..xmm31, ymm..., zmm...
+    if word.len() >= 4 and (word[0..3] == "xmm" or word[0..3] == "ymm" or word[0..3] == "zmm") {
+        for index in 3..word.len() {
+            if not chars::is_ascii_digit(word[index] as char) {
+                return none;
+            }
+        }
+        return some(word);
+    }
+    none
+}
+
+public fn join(parts : [str], separator : str) -> str {
+    let mut result : str = "";
+    for index in 0..parts.len() {
+        if index > 0 {
+            result = f"{result}{separator}";
+        }
+        result = f"{result}{parts[index]}";
+    }
+    result
+}

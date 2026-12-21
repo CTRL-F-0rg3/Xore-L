@@ -1,0 +1,67 @@
+// Test: wyjścia z regionu przez `return`, `break`, `?`, zagnieżdżone regiony, wartości przeniesione do regionu.
+struct Bag {
+    items : [[i32]],
+}
+
+fn early(n : i32) -> [i32] {
+    region r {
+        let mut list : [i32] = [];
+        for i in 0..n {
+            list.push(i);
+            if i == 3 {
+                return list;
+            }
+        }
+        list
+    }
+}
+
+fn parse(n : i32) -> [i32] ! str {
+    region r {
+        let mut out : [i32] = [];
+        out.push(n);
+        if n < 0 {
+            fail "negative";
+        }
+        out
+    }
+}
+
+fn twice(n : i32) -> [i32] ! str {
+    let mut all : [i32] = parse(n)?;
+    region r {
+        let more : [i32] = parse(n + 1)?;
+        all.push(more[0]);
+    }
+    all
+}
+
+fn main() -> unit {
+    let mut bag : Bag = Bag { items: [] };
+    let outside : [i32] = [9, 9];
+    for round in 0..5 {
+        region work {
+            let mut inner : [i32] = [];
+            for i in 0..round {
+                inner.push(i);
+            }
+            region deeper {
+                inner.push(100);
+            }
+            if round == 3 {
+                break;
+            }
+            bag.items.push(inner);
+        }
+    }
+    region take {
+        bag.items.push(outside);
+    }
+    print(f"{bag.items.len()} {bag.items[2].len()} {bag.items[3][1]}");
+    let e : [i32] = early(10);
+    print(f"{e.len()}");
+    let t : [i32] = twice(5) catch [];
+    print(f"{t[0]} {t[1]}");
+    let bad : [i32] = twice(-3) catch [0, 0, 0];
+    print(f"{bad.len()}");
+}

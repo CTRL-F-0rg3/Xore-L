@@ -1,0 +1,35 @@
+$ xore explain E0417
+--- exit: 0
+--- stdout
+E0417: invalid `alocator`
+
+The `alocator { }` block is incomplete or contains something it cannot hold.
+
+Erroneous code
+    alocator {
+        let mut pages : [usize] = [];
+        fn alloc(size : usize) -> usize = 0;
+    }
+
+Why this happens
+    A program has at most one `alocator`. It must define `fn alloc(size :
+    usize, align : usize) -> usize` and `fn free(address : usize, size :
+    usize) -> unit`; every list in the program gets its memory from them.
+    Its state (`let mut`) lives for the whole program, so it needs a type
+    and a constant starting value, and it cannot hold lists (they would need
+    the allocator to already exist).
+
+How to fix
+    alocator {
+        let mut next : usize = 0x200000;
+        fn alloc(size : usize, align : usize) -> usize {
+            let address : usize = (next + align - 1) / align * align;
+            next = address + size;
+            address
+        }
+        fn free(address : usize, size : usize) -> unit {}
+    }
+
+See also
+    E0416 (operation needs `unsafe`)
+--- stderr

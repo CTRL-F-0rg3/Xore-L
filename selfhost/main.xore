@@ -27,6 +27,7 @@ use crate::lexer::lexer;
 use crate::lexer::lexer::Lexer;
 use crate::lexer::token::Token;
 use crate::loader::loader;
+use crate::syntax::macros;
 use crate::loader::loader::{Loader, LoadOptions, ModuleKind, Origin};
 use crate::parser::items;
 use crate::parser::parser;
@@ -40,6 +41,7 @@ use crate::codegen::llvm;
 use crate::codegen::types;
 use crate::codegen::gen;
 use crate::codegen::target;
+use crate::config::project;
 use crate::driver::build;
 use crate::driver::link;
 use crate::driver::options;
@@ -71,6 +73,8 @@ fn main() -> i32 {
         "build" => build_command(paths),
         "run" => run_command(paths),
         "explain" => explain_command(paths),
+        "init" => init_command(paths),
+        "target" => target_command(paths),
         "help" | "--help" | "-h" => {
             print_usage();
             0
@@ -104,6 +108,8 @@ fn print_usage() -> unit {
     print("  xore build <main.xore>   build a program (see `xore build --help`)");
     print("  xore run <main.xore>     build and run a program");
     print("  xore check <files...>    check the syntax of .xro/.xore/.xrh files");
+    print("  xore init [dir]          create xore.toml and main.xore");
+    print("  xore target [triple]     create target.json, proc.xml and ins.xml for this machine");
     print("  xore explain <code>      explain an error code, e.g. `xore explain E0101`");
     print("  xore tokens <files...>   print the tokens of each file");
     print("  xore ast <files...>      print the syntax tree of each file");
@@ -126,6 +132,70 @@ fn explain_command(args : [str]) -> i32 {
 }
 
 extern fn isatty(fd : i32) -> i32;
+
+// `init`: nowy projekt — `xore.toml` i `main.xore` (w bieżącym katalogu albo w podanym).
+fn init_command(args : [str]) -> i32 {
+    if args.len() > 1 {
+        stderr::write_str("usage: xore init [directory]\n");
+        return 1;
+    }
+    let directory : str = if args.len() == 1 { args[0] } else { "." };
+    let mut name : str = path::file_name(fs::canonicalize(directory) ?? directory);
+    if args.len() == 1 {
+        name = path::file_name(args[0]);
+    }
+    let mut created : [str] = [];
+    let mut error : str = "";
+    if not is_unit(project::init(directory, project_name(name), created, error)) {
+        stderr::write_str(f"error: {error}\n");
+        return 1;
+    }
+    report_created(created, "the project files already exist");
+    0
+}
+
+// `target`: `target.json`, `proc.xml` i `ins.xml` dla tej maszyny (albo podanej platformy).
+fn target_command(args : [str]) -> i32 {
+    if args.len() > 1 {
+        stderr::write_str("usage: xore target [triple]\n");
+        return 1;
+    }
+    let triple : str? = if args.len() == 1 { some(args[0]) } else { none };
+    let mut created : [str] = [];
+    let mut error : str = "";
+    if not is_unit(project::write_target(".", triple, created, error)) {
+        stderr::write_str(f"error: {error}\n");
+        return 1;
+    }
+    report_created(created, "target.json, proc.xml and ins.xml already exist");
+    0
+}
+
+fn report_created(created : [str], nothing : str) -> unit {
+    if created.len() == 0 {
+        status::line("Skipped", nothing);
+    }
+    for file in created {
+        status::line("Created", file);
+    }
+}
+
+fn is_unit(value : unit?) -> bool = match value {
+    some(_) => true,
+    none => false,
+};
+
+// Nazwa projektu z nazwy katalogu: litery, cyfry i `_` (np. `my-app` → `my_app`).
+fn project_name(directory_name : str) -> str {
+    let mut name : str = "";
+    for index in 0..directory_name.len() {
+        let byte : u8 = directory_name[index];
+        let plain : bool = (byte >= 'a' as u8 and byte <= 'z' as u8) or (byte >= 'A' as u8 and byte <= 'Z' as u8)
+            or (byte >= '0' as u8 and byte <= '9' as u8) or byte == '_' as u8;
+        name = if plain { f"{name}{directory_name[index..index + 1]}" } else { f"{name}_" };
+    }
+    if name.len() == 0 { "app" } else { name }
+}
 
 // ---------- polecenia ----------
 
@@ -282,7 +352,8 @@ fn analyze(args : [str]) -> i32 {
         library_paths: build::library_paths(input),
         implicit_modules: [["std", "io"], ["std", "rt"], ["std", "fmt"]],
     };
-    let program : Loader = loader::load(input, options) ?? return 1;
+    let mut program : Loader = loader::load(input, options) ?? return 1;
+    macros::expand(program);
     let renderer : Renderer = Renderer { colors: render::should_use_colors() };
     if program.errors.len() > 0 {
         for error in program.errors {
@@ -292,7 +363,7 @@ fn analyze(args : [str]) -> i32 {
         return 1;
     }
 
-    let mut a : Analyzer = analyzer::new(AnalyzeOptions { require_main: true, std_available: true });
+    let mut a : Analyzer = analyzer::new(AnalyzeOptions { require_main: true, std_available: true, asm_instructions: [], asm_registers: [] });
     collect::run(a, program);
     if a.errors.len() == 0 {
         return 0;

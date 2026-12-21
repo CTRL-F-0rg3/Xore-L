@@ -1,0 +1,14 @@
+$ xore ast tests/errors/fasm_unclosed.xore
+--- exit: 1
+--- stdout
+--- stderr
+error[E0105]: unclosed delimiter
+--> tests/errors/fasm_unclosed.xore:1:19
+    |
+  1> fn main() -> unit {
+    |                   ^ this `{` is never closed
+  2>     fasm {
+    |
+= help: add `}` where it should end
+= docs: run xore explain E0105 for a detailed explanation
+

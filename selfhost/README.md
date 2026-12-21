@@ -83,6 +83,11 @@ błędy i kompilacja samego siebie).
 | `driver/header.xro`     | nagłówek `.xrh` dla `--lib`                      | `bootstrap/rust/crates/xore/src/header.rs`     |
 | `driver/link.xro`       | linkowanie: `cc` (program), `ld.lld` (`.elf`)    | `bootstrap/rust/crates/xore_link/src/lib.rs`   |
 | `driver/elf2bin.xro`    | `.elf` → `.bin` (surowy obraz pamięci)           | `xore_link/src/elf2bin.rs`      |
+| `driver/fasm.xro`       | bloki `fasm { }` poza funkcjami → FASM → `.o`    | (nowe w selfhost)               |
+| `config/project.xro`    | `xore.toml`, `target.json`, `proc.xml`, `ins.xml`; `xore init`, `xore target` | (nowe) |
+| `config/toml.xro`, `json.xro`, `xml.xro` | czytanie TOML, JSON i XML (`config/value.xro` — wspólne drzewo) | (nowe) |
+| `syntax/macros.xro`     | rozwijanie `!makro` po wczytaniu, przed analizą  | (nowe)                          |
+| `codegen/lowlevel.xro`  | sterta `xore.heap.*`, regiony, `*T`, wstawki `fasm`, wątki `async` | (nowe)        |
 | `codegen/compile.xro`   | generowanie, zapis `.xrb`, łączenie modułów      | `xore_codegen/src/lib.rs`       |
 | `codegen/target.xro`    | platforma docelowa, optymalizacja, zapis plików  | `xore_codegen/src/target.rs`    |
 | `codegen/entry.xro`     | `main` / `_start`, funkcje czasu działania       | `xore_codegen/src/entry.rs`     |
@@ -101,7 +106,10 @@ błędy i kompilacja samego siebie).
 | `sema/expressions.xro`  | wyrażenia, operatory, `f"..."`, rzutowania       | `xore_sema/src/check/expr.rs`   |
 | `sema/calls.xro`        | wywołania, metody, pola, struktury, indeksy      | `xore_sema/src/check/call.rs`   |
 | `sema/control.xro`      | `if`, `match`, pętle, `?`, `catch`, przypisania  | `xore_sema/src/check/control.rs`|
-| `sema/ownership.xro`    | przeniesienia, E0413–E0415                       | `xore_sema/src/ownership.rs`    |
+| `sema/ownership.xro`    | przeniesienia, `free`, E0413–E0415               | `xore_sema/src/ownership.rs`    |
+| `sema/lowlevel.xro`     | `unsafe`, `*T`, `free`, `region`, `await`, `fasm` w funkcji | (nowe)               |
+| `sema/allocator.xro`    | `alocator { }`: wymagane funkcje, stan           | (nowe)                          |
+| `sema/asm.xro`          | tekst wstawek: operandy `{x}`, rejestry, `ins.xml` | (nowe)                        |
 | `text/path.xro`         | ścieżki plików (`join`, `parent`, `file_stem`...) | `std::path::Path`              |
 | `diagnostics/diagnostic.xro` | błąd: kod, miejsca, notatki, podpowiedzi    | `xore_diagnostics/src/diagnostic.rs` |
 | `diagnostics/codes.xro` | tytuły kodów błędów (E0001...)                   | `xore_diagnostics/src/codes.rs` |

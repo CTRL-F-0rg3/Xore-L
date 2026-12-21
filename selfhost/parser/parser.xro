@@ -379,6 +379,7 @@ public fn describe(p : Parser) -> str {
         TokenKind::FormatStr(raw) => f"`f\"{raw}\"`",
         TokenKind::Char(_) => "a character",
         TokenKind::Directive(name) => f"directive `#{name}`",
+        TokenKind::Asm(_) => "a `fasm` block",
         TokenKind::Eof => "end of file",
         other => f"`{token::symbol(other)}`",
     }
@@ -403,9 +404,10 @@ fn starts_item(kind : TokenKind) -> bool {
         TokenKind::Keyword(keyword) => match keyword {
             Keyword::Fn | Keyword::Struct | Keyword::Enum | Keyword::Trait | Keyword::Impl | Keyword::Type
             | Keyword::Use | Keyword::Const | Keyword::Let | Keyword::Public | Keyword::Private | Keyword::Pure
-            | Keyword::Inline | Keyword::Async | Keyword::Extern => true,
+            | Keyword::Inline | Keyword::Async | Keyword::Extern | Keyword::Alocator => true,
             _ => false,
         },
+        TokenKind::Asm(_) => true,
         _ => false,
     }
 }

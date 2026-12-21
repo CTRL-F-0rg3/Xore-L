@@ -45,6 +45,15 @@ public fn write_token(kind : TokenKind, text : str) -> unit {
             io::write_str(name);
         }
         TokenKind::Underscore => io::write_char('_'),
+        TokenKind::Asm(body) => {
+            io::write_str("fasm\"");
+            let mut position : usize = 0;
+            while position < body.len() {
+                write_escaped(utf8::char_at(body, position), '"');
+                position += utf8::char_length(body[position]);
+            }
+            io::write_char('"');
+        }
         TokenKind::Eof => io::write_str("eof"),
         other => io::write_str(token::symbol(other)),
     }

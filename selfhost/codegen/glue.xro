@@ -19,6 +19,7 @@
 use crate::codegen::gen;
 use crate::codegen::gen::Gen;
 use crate::codegen::llvm;
+use crate::codegen::lowlevel;
 use crate::codegen::types;
 use crate::codegen::types::{ENUM_PAYLOAD, ENUM_TAG, FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, LIST_CAPACITY, LIST_DATA, LIST_LENGTH, OPTIONAL_PRESENT, OPTIONAL_VALUE, STR_LENGTH, STR_POINTER};
 use crate::sema::analyzer::Analyzer;
@@ -49,11 +50,53 @@ public fn clone_value(mut g : Gen, a : Analyzer, t : TypeId, destination : usize
 public fn c_function(g : Gen, name : str, function_type : usize) -> usize =
     llvm::get_function(g.l, name) ?? llvm::add_function(g.l, name, function_type);
 
-// `malloc(size)`
+// `malloc(size)` — albo, gdy program ma `alocator { }` lub regiony, `xore.heap.alloc(size)`.
 public fn allocate(g : Gen, size : usize) -> usize {
+    if g.custom_heap {
+        return lowlevel::heap_call(g, "xore.heap.alloc", [size]);
+    }
+    c_malloc(g, size)
+}
+
+// Pamięć napisów `f"..."`. Napisy nie mają właściciela (nikt ich nie zwalnia), więc nie mogą
+// leżeć w arenie regionu — inaczej zniknęłyby razem z nią.
+public fn allocate_text(g : Gen, size : usize) -> usize {
+    if g.custom_heap {
+        return lowlevel::heap_call(g, "xore.heap.raw", [size]);
+    }
+    c_malloc(g, size)
+}
+
+// `free(pointer)` dla pamięci z `allocate`.
+public fn release(g : Gen, pointer : usize) -> unit {
+    if g.custom_heap {
+        lowlevel::heap_call(g, "xore.heap.free", [pointer]);
+        return;
+    }
+    c_free(g, pointer);
+}
+
+// `realloc(pointer, size)` dla pamięci z `allocate`.
+public fn reallocate(g : Gen, pointer : usize, size : usize) -> usize {
+    if g.custom_heap {
+        return lowlevel::heap_call(g, "xore.heap.realloc", [pointer, size]);
+    }
+    let realloc_type : usize = llvm::function_type(llvm::pointer_type(g.l), [llvm::pointer_type(g.l), llvm::int_type(g.l, 64)], false);
+    let realloc : usize = c_function(g, "realloc", realloc_type);
+    llvm::call(g.l, realloc_type, realloc, [pointer, size])
+}
+
+// Prosto z biblioteki C (z pominięciem `alocator { }`).
+public fn c_malloc(g : Gen, size : usize) -> usize {
     let malloc_type : usize = llvm::function_type(llvm::pointer_type(g.l), [llvm::int_type(g.l, 64)], false);
     let malloc : usize = c_function(g, "malloc", malloc_type);
     llvm::call(g.l, malloc_type, malloc, [size])
+}
+
+public fn c_free(g : Gen, pointer : usize) -> unit {
+    let free_type : usize = llvm::function_type(llvm::void_type(g.l), [llvm::pointer_type(g.l)], false);
+    let free : usize = c_function(g, "free", free_type);
+    llvm::call(g.l, free_type, free, [pointer]);
 }
 
 fn drop_function_type(g : Gen) -> usize = llvm::function_type(llvm::void_type(g.l), [llvm::pointer_type(g.l)], false);
@@ -103,10 +146,10 @@ fn generate_drop(mut g : Gen, a : Analyzer, function : usize, t : TypeId, value 
                 drop_value(g, a, element, pointer);
                 repeat_end(g, loop);
             }
-            let free_type : usize = llvm::function_type(llvm::void_type(g.l), [llvm::pointer_type(g.l)], false);
-            let free : usize = c_function(g, "free", free_type);
-            llvm::call(g.l, free_type, free, [data]);
+            release(g, data);
         }
+        // Zadanie, na które nikt nie poczekał: czekamy tutaj i zwalniamy jego wynik.
+        TypeKind::Task(result) => lowlevel::drop_task(g, a, function, result, value),
         TypeKind::Struct(id) => {
             for index in 0..a.structs[id].fields.len() {
                 let pointer : usize = llvm::struct_field_pointer(g.l, llvm_type, value, index as u32);
@@ -269,6 +312,11 @@ fn generate_clone(mut g : Gen, a : Analyzer, function : usize, t : TypeId, desti
             clone_value(g, a, ok, ok_to, ok_from);
             when_end(g, ok_end);
         }
+        // Wątku nie da się skopiować (analiza nie pozwala na `.clone()` zadania; tu trafia
+        // tylko kopia z regionu, np. struktury z zadaniem) — zatrzymanie programu.
+        TypeKind::Task(_) => {
+            llvm::call_intrinsic(g.l, "llvm.trap", [], []);
+        }
         _ => {}
     }
 }
@@ -283,6 +331,7 @@ public fn equal_values(mut g : Gen, a : Analyzer, t : TypeId, left : usize, righ
         TypeKind::Int(_, _) => int_equal(g, llvm_type, left, right),
         TypeKind::Bool => int_equal(g, llvm_type, left, right),
         TypeKind::Char => int_equal(g, llvm_type, left, right),
+        TypeKind::Pointer(_) => int_equal(g, llvm_type, left, right),
         TypeKind::Float(_) => {
             let left_value : usize = llvm::load(g.l, llvm_type, left);
             let right_value : usize = llvm::load(g.l, llvm_type, right);
@@ -524,4 +573,6 @@ public fn mangle(a : Analyzer, t : TypeId) -> str = match a.types.kinds[t] {
     TypeKind::List(element) => f"list.{mangle(a, element)}",
     TypeKind::Optional(inner) => f"opt.{mangle(a, inner)}",
     TypeKind::Fallible(ok, error) => f"result.{mangle(a, ok)}.{mangle(a, error)}",
+    TypeKind::Pointer(target) => f"ptr.{mangle(a, target)}",
+    TypeKind::Task(result) => f"task.{mangle(a, result)}",
 };

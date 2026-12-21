@@ -1,0 +1,209 @@
+// Wartości z plików konfiguracji (`xore.toml`, `target.json`) i wspólny czytnik tekstu.
+//
+// TOML i JSON dają to samo drzewo `Value`. XML ma własne węzły (config/xml.xro).
+
+// Wartość z pliku konfiguracji.
+public enum Value {
+    Text(str),
+    Integer(i64),
+    Float(f64),
+    Boolean(bool),
+    // `null` w JSON
+    Null,
+    List([Value]),
+    // Tabela TOML / obiekt JSON: pary w kolejności z pliku.
+    Table([Entry]),
+}
+
+public struct Entry {
+    public key   : str,
+    public value : Value,
+}
+
+// Wartość klucza w tabeli; `none`, gdy nie ma klucza albo `table` nie jest tabelą.
+public fn get(table : Value, key : str) -> Value? {
+    match table {
+        Value::Table(entries) => {
+            for entry in entries {
+                if entry.key == key {
+                    return some(entry.value.clone());
+                }
+            }
+            none
+        }
+        _ => none,
+    }
+}
+
+// Wartość pod ścieżką kluczy, np. `["build", "target"]`.
+public fn get_path(table : Value, keys : [str]) -> Value? {
+    let mut current : Value = table.clone();
+    for key in keys {
+        current = get(current, key) ?? return none;
+    }
+    some(current)
+}
+
+public fn as_text(value : Value?) -> str? = match value {
+    some(Value::Text(text)) => some(text),
+    _ => none,
+};
+
+public fn as_integer(value : Value?) -> i64? = match value {
+    some(Value::Integer(number)) => some(number),
+    _ => none,
+};
+
+public fn as_bool(value : Value?) -> bool? = match value {
+    some(Value::Boolean(flag)) => some(flag),
+    _ => none,
+};
+
+// Lista napisów (`["exe", "elf"]`); jeden napis też się liczy jako lista.
+public fn as_text_list(value : Value?) -> [str]? {
+    match value {
+        some(Value::Text(text)) => some([text]),
+        some(Value::List(items)) => {
+            let mut texts : [str] = [];
+            for item in items {
+                match item {
+                    Value::Text(text) => texts.push(text),
+                    _ => return none,
+                }
+            }
+            some(texts)
+        }
+        _ => none,
+    }
+}
+
+// ---------- czytnik tekstu ----------
+
+// Pozycja w tekście pliku i numer linii (do komunikatów o błędach).
+public struct Reader {
+    public text     : str,
+    public position : usize,
+    public line     : usize,
+}
+
+public fn reader(text : str) -> Reader = Reader { text, position: 0, line: 1 };
+
+public fn at_end(r : Reader) -> bool = r.position >= r.text.len();
+
+// Bieżący bajt (0 na końcu).
+public fn peek(r : Reader) -> u8 = if r.position < r.text.len() { r.text[r.position] } else { 0 };
+
+public fn peek_at(r : Reader, offset : usize) -> u8 =
+    if r.position + offset < r.text.len() { r.text[r.position + offset] } else { 0 };
+
+public fn advance(mut r : Reader) -> u8 {
+    let byte : u8 = peek(r);
+    if byte == '\n' as u8 {
+        r.line += 1;
+    }
+    r.position += 1;
+    byte
+}
+
+// Czy dalej jest `word`? Jeśli tak — pomija je.
+public fn accept(mut r : Reader, word : str) -> bool {
+    if r.position + word.len() > r.text.len() or r.text[r.position..r.position + word.len()] != word {
+        return false;
+    }
+    for _ in 0..word.len() {
+        advance(r);
+    }
+    true
+}
+
+// Spacje i tabulatory (bez końców linii).
+public fn skip_spaces(mut r : Reader) -> unit {
+    while peek(r) == ' ' as u8 or peek(r) == '\t' as u8 or peek(r) == '\r' as u8 {
+        advance(r);
+    }
+}
+
+// Wszystkie białe znaki razem z końcami linii.
+public fn skip_whitespace(mut r : Reader) -> unit {
+    while is_space(peek(r)) {
+        advance(r);
+    }
+}
+
+public fn is_space(byte : u8) -> bool = byte == ' ' as u8 or byte == '\t' as u8 or byte == '\n' as u8 or byte == '\r' as u8;
+
+public fn is_digit(byte : u8) -> bool = byte >= '0' as u8 and byte <= '9' as u8;
+
+public fn is_name_byte(byte : u8) -> bool =
+    (byte >= 'a' as u8 and byte <= 'z' as u8) or (byte >= 'A' as u8 and byte <= 'Z' as u8) or is_digit(byte)
+    or byte == '_' as u8 or byte == '-' as u8;
+
+// Opis bieżącego znaku do komunikatów: `` `x` `` albo „end of file”.
+public fn describe(r : Reader) -> str {
+    if at_end(r) {
+        return "end of file";
+    }
+    let byte : u8 = peek(r);
+    if byte == '\n' as u8 {
+        return "end of line";
+    }
+    f"`{byte as char}`"
+}
+
+// Liczba całkowita z tekstu: `42`, `-7`, `1_000`, `0x1F`, `0o17`, `0b101`.
+public fn parse_integer(text : str) -> i64? {
+    let mut index : usize = 0;
+    let mut negative : bool = false;
+    if index < text.len() and (text[index] == '-' as u8 or text[index] == '+' as u8) {
+        negative = text[index] == '-' as u8;
+        index += 1;
+    }
+    let mut radix : u64 = 10;
+    if index + 1 < text.len() and text[index] == '0' as u8 {
+        let marker : u8 = text[index + 1];
+        if marker == 'x' as u8 {
+            radix = 16;
+        } elif marker == 'o' as u8 {
+            radix = 8;
+        } elif marker == 'b' as u8 {
+            radix = 2;
+        }
+        if radix != 10 {
+            index += 2;
+        }
+    }
+    if index >= text.len() {
+        return none;
+    }
+    let mut value : u64 = 0;
+    while index < text.len() {
+        let byte : u8 = text[index];
+        index += 1;
+        if byte == '_' as u8 {
+            continue;
+        }
+        let digit : u64 = digit_value(byte) ?? return none;
+        if digit >= radix {
+            return none;
+        }
+        value = value * radix + digit;
+    }
+    let signed : i64 = value as i64;
+    some(if negative { 0 - signed } else { signed })
+}
+
+fn digit_value(byte : u8) -> u64? {
+    if is_digit(byte) {
+        return some((byte - '0' as u8) as u64);
+    }
+    if byte >= 'a' as u8 and byte <= 'f' as u8 {
+        return some((byte - 'a' as u8 + 10) as u64);
+    }
+    if byte >= 'A' as u8 and byte <= 'F' as u8 {
+        return some((byte - 'A' as u8 + 10) as u64);
+    }
+    none
+}
+
+// Znak o kodzie `code` jako tekst UTF-8 (dla `\u00e9` w napisach).
+public fn code_point_text(code : u32) -> str = f"{code as char}";

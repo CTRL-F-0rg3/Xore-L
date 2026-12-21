@@ -1,0 +1,17 @@
+$ xore build tests/errors/free_borrowed.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0421]: cannot free this value
+--> tests/errors/free_borrowed.xore:2:10
+    |
+  1> fn take(list : [i32]) -> unit {
+  2>     free list;
+    |          ^^^^ cannot free `list`
+  3> }
+    |
+= note: it is borrowed: its owner frees it
+= help: `free` works on variables declared with `let` or taken as `own`
+= docs: run xore explain E0421 for a detailed explanation
+
+error: could not compile `free_borrowed` due to 1 previous error

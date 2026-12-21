@@ -1,6 +1,7 @@
 // Argumenty `build` / `run`. Odpowiednik bootstrap/rust/crates/xore/src/options.rs.
 
 use crate::codegen::target::OptLevel;
+use crate::sema::analyzer::AsmInstruction;
 
 // Co ma powstać (`--emit`).
 public enum Emit {
@@ -36,10 +37,24 @@ public struct BuildOptions {
     public verbose           : bool,
     // Argumenty dla programu po `--` (tylko `run`).
     public program_arguments : [str],
+    // Czy `--emit` / `-O` podano w poleceniu (wtedy wygrywają z `xore.toml`).
+    public emit_given         : bool,
+    public optimization_given : bool,
+    // Procesor i rozszerzenia (`target.json`, `proc.xml`); `none` — wybór automatyczny.
+    public cpu                : str?,
+    public features           : str?,
+    // `--proc proc.xml`, `--ins ins.xml` (albo z `xore.toml` / `target.json`).
+    public processor          : str?,
+    public instructions       : str?,
+    // Wczytane z `proc.xml` i `ins.xml` (config/project.xro).
+    public asm_registers      : [str],
+    public asm_instructions   : [AsmInstruction],
 }
 
-public const BUILD_HELP : str = "usage: xore build <main.xore> [options]
-       xore run <main.xore> [options] [-- program arguments]
+public const BUILD_HELP : str = "usage: xore build [main.xore] [options]
+       xore run [main.xore] [options] [-- program arguments]
+
+Without a main file, the project is read from ./xore.toml (see `xore init`).
 
 options:
   --emit <kinds>      what to produce, comma separated (default: exe)
@@ -52,7 +67,10 @@ options:
                         obj   object file
   -o <path>           output path (when one executable is produced)
   --out-dir <dir>     where to put artifacts (default: build/ next to the main file)
-  --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu
+  --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu,
+                      or a target.json file (see `xore target`)
+  --proc <proc.xml>   processor description: cpu, features, registers
+  --ins <ins.xml>     extra instructions for `fasm { }` blocks
   --name <name>       program name (default: name of the main file)
   --lib               build a library: build/<name>/lib.xrb + lib.xrh
   --linker-script <f> linker script for elf/bin (ld.lld -T), e.g. for a kernel
@@ -112,6 +130,14 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
         linker_script: none,
         verbose: false,
         program_arguments: [],
+        emit_given: false,
+        optimization_given: false,
+        cpu: none,
+        features: none,
+        processor: none,
+        instructions: none,
+        asm_registers: [],
+        asm_instructions: [],
     };
     let mut input : str? = none;
     let mut index : usize = 0;
@@ -121,7 +147,7 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
         index += 1;
         // Opcje z wartością biorą następny argument.
         let takes_value : bool = match arg {
-            "--emit" | "-o" | "--output" | "--out-dir" | "--target" | "--name" | "--linker-script" => true,
+            "--emit" | "-o" | "--output" | "--out-dir" | "--target" | "--name" | "--linker-script" | "--proc" | "--ins" => true,
             _ => false,
         };
         let mut value : str = "";
@@ -135,6 +161,7 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
         }
         match arg {
             "--emit" => {
+                options.emit_given = true;
                 for part in split_commas(value) {
                     let name : str = trim(part);
                     if name.len() == 0 {
@@ -154,12 +181,26 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
             "--target" => { options.target = some(value); }
             "--name" => { options.name = some(value); }
             "--linker-script" => { options.linker_script = some(value); }
+            "--proc" => { options.processor = some(value); }
+            "--ins" => { options.instructions = some(value); }
             "--lib" => { options.library = true; }
             "-v" | "--verbose" => { options.verbose = true; }
-            "-O0" => { options.optimization = OptLevel::O0; }
-            "-O1" => { options.optimization = OptLevel::O1; }
-            "-O2" => { options.optimization = OptLevel::O2; }
-            "-O3" => { options.optimization = OptLevel::O3; }
+            "-O0" => {
+                options.optimization = OptLevel::O0;
+                options.optimization_given = true;
+            }
+            "-O1" => {
+                options.optimization = OptLevel::O1;
+                options.optimization_given = true;
+            }
+            "-O2" => {
+                options.optimization = OptLevel::O2;
+                options.optimization_given = true;
+            }
+            "-O3" => {
+                options.optimization = OptLevel::O3;
+                options.optimization_given = true;
+            }
             "--" => {
                 while index < args.len() {
                     options.program_arguments.push(args[index]);
@@ -180,10 +221,17 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
         }
     }
 
-    options.input = input ?? {
-        error = "no input file";
-        return none;
-    };
+    // Bez pliku: projekt z `xore.toml` (config/project.xro uzupełni resztę).
+    options.input = input ?? "";
+    if options.input.len() == 0 {
+        return some(options);
+    }
+    finish(options, error) ?? return none;
+    some(options)
+}
+
+// Domyślne `--emit` i sprawdzenie, czy opcje do siebie pasują (także po wczytaniu `xore.toml`).
+public fn finish(mut options : BuildOptions, mut error : str) -> unit? {
     if options.emit.len() == 0 {
         options.emit.push(if options.library { Emit::Xrb } else { Emit::Exe });
     }
@@ -201,8 +249,11 @@ public fn parse(args : [str], mut error : str) -> BuildOptions? {
         error = "`-o` works with a single executable; use --out-dir for several";
         return none;
     }
-    some(options)
+    some(())
 }
+
+// `--emit` z nazwy (dla `xore.toml`).
+public fn emit_named(name : str) -> Emit? = parse_emit(name);
 
 fn is_some(value : str?) -> bool = match value {
     some(_) => true,

@@ -1,0 +1,219 @@
+// Własny alokator programu: `alocator { stan; fn alloc(...); fn free(...); }`.
+//
+// Stan alokatora (`let mut next : usize = 0x200000;`) to zmienne globalne: istnieją przez cały
+// program i widzą je tylko funkcje alokatora. Wartość początkowa musi być stałą (liczy ją
+// kompilator), bo program nie wykonuje żadnego kodu przed `main`.
+//
+// Wymagane funkcje (dokładnie te typy):
+//
+//     fn alloc(size : usize, align : usize) -> usize      // adres albo 0, gdy brak pamięci
+//     fn free(address : usize, size : usize) -> unit
+//
+// Wnętrze alokatora działa jak `unsafe { }` (wskaźniki `*T`, bez sprawdzania własności).
+
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::Span;
+use crate::loader::loader::Loader;
+use crate::sema::analyzer;
+use crate::sema::analyzer::{Analyzer, Binding, GlobalInfo};
+use crate::sema::check;
+use crate::sema::check::Checker;
+use crate::sema::hir;
+use crate::sema::hir::{ExprId, ExprKind, FunctionId, ModuleId};
+use crate::sema::types;
+use crate::sema::types::TypeId;
+use crate::syntax::ast;
+use crate::syntax::ast::{BinaryOp, ParamMode, UnaryOp};
+
+// Element, który nie może stać w `alocator { }`.
+public fn report_member(mut a : Analyzer, module : ModuleId, start : usize, end : usize) -> unit {
+    let at : Span = analyzer::span_in(a, module, start, end);
+    analyzer::report(
+        a,
+        diagnostic::error("E0417", at.file, at.start, at.end)
+            .label("only state (`let`) and functions can be inside `alocator`"),
+    );
+}
+
+// Po ustaleniu sygnatur: są `alloc` i `free` z właściwymi typami?
+public fn check_signatures(mut a : Analyzer) -> unit {
+    let module : ModuleId = a.allocator_module ?? return;
+    let at : Span = a.allocator_span ?? return;
+    let alloc : FunctionId? = required(a, module, "alloc", at, [types::USIZE, types::USIZE], types::USIZE,
+        "fn alloc(size : usize, align : usize) -> usize { ... }");
+    let free : FunctionId? = required(a, module, "free", at, [types::USIZE, types::USIZE], types::UNIT,
+        "fn free(address : usize, size : usize) -> unit { ... }");
+    match alloc {
+        some(alloc_id) => {
+            match free {
+                some(free_id) => {
+                    a.allocator = some(hir::Allocator { alloc: alloc_id, free: free_id, module });
+                }
+                none => {}
+            }
+        }
+        none => {}
+    }
+}
+
+fn required(mut a : Analyzer, module : ModuleId, name : str, at : Span, parameters : [TypeId], returns : TypeId, example : str) -> FunctionId? {
+    let mut found : FunctionId? = none;
+    for id in 0..a.functions.len() {
+        if a.functions[id].in_allocator and a.functions[id].module == module and a.functions[id].name == name {
+            found = some(id);
+        }
+    }
+    let id : FunctionId = found ?? {
+        analyzer::report(
+            a,
+            diagnostic::error("E0417", at.file, at.start, at.end)
+                .label(f"`alocator` has no function `{name}`")
+                .suggestion("add:", example),
+        );
+        return none;
+    };
+    let mut plain : bool = true;
+    for mode in a.functions[id].modes {
+        if mode != ParamMode::Borrow {
+            plain = false;
+        }
+    }
+    let has_error : bool = match a.functions[id].error {
+        some(_) => true,
+        none => false,
+    };
+    if a.functions[id].parameters != parameters or a.functions[id].returns != returns or not plain or has_error {
+        let span : Span = a.functions[id].span;
+        analyzer::report(
+            a,
+            diagnostic::error("E0417", span.file, span.start, span.end)
+                .label(f"`{name}` of the `alocator` has the wrong signature")
+                .suggestion("it must be:", example),
+        );
+        return none;
+    }
+    some(id)
+}
+
+// Stan alokatora: typ, wartość początkowa (stała) → `a.globals` (ta sama kolejność co `global_info`).
+public fn check_state(mut a : Analyzer, program : Loader) -> unit {
+    for index in 0..a.global_info.len() {
+        let info : GlobalInfo = a.global_info[index].clone();
+        let at : Span = analyzer::span_in(a, info.module, info.start, info.end);
+        let mut name : str = "_";
+        match program.modules[info.module].ast.patterns[info.ast.pattern].kind {
+            ast::PatternKind::Binding(ident, _) => { name = ident.name; }
+            _ => {
+                analyzer::report(a, diagnostic::error("E0417", at.file, at.start, at.end).label("the state of `alocator` needs a plain name"));
+            }
+        }
+        let mut c : Checker = check::new_checker(a, info.module, none);
+        let mut ty : TypeId = types::ERROR;
+        match info.ast.ty {
+            some(declared) => { ty = check::resolve_type(c, a, program, declared); }
+            none => {
+                analyzer::report(
+                    a,
+                    diagnostic::error("E0301", at.file, at.start, at.end)
+                        .label(f"`{name}` has no type")
+                        .help(f"write the type: `let mut {name} : usize = ...;`"),
+                );
+            }
+        }
+        let checked : ExprId = check::check_expected(c, a, program, program.modules[info.module].ast, info.ast.value, ty);
+        let folded : ExprId = fold(a, checked) ?? {
+            let value_at : Span = check::span_of(a, checked);
+            analyzer::report(
+                a,
+                diagnostic::error("E0417", value_at.file, value_at.start, value_at.end)
+                    .label("the state of `alocator` must start with a constant value")
+                    .note("it is set before the program starts, so it cannot call functions or read variables")
+                    .help("use a number, e.g. `0x200000` or `1 << 20`"),
+            );
+            check::error_expr(a, value_at)
+        };
+        if analyzer::is_owned(a, ty) {
+            analyzer::report(
+                a,
+                diagnostic::error("E0417", at.file, at.start, at.end)
+                    .label("the state of `alocator` cannot hold lists")
+                    .note("lists need the allocator to exist, so the allocator cannot own one"),
+            );
+        }
+        a.globals.push(hir::Global {
+            name,
+            symbol: f"xore.alocator.{name}",
+            ty,
+            mutable: info.ast.mutable or pattern_mutable(program.modules[info.module].ast, info.ast.pattern),
+            value: folded,
+        });
+    }
+}
+
+fn pattern_mutable(tree : ast::Ast, pattern : ast::PatternId) -> bool = match tree.patterns[pattern].kind {
+    ast::PatternKind::Binding(_, mutable) => mutable,
+    _ => false,
+};
+
+// Zmienna globalna o tej nazwie (dla funkcji alokatora).
+public fn global_named(a : Analyzer, name : str) -> usize? {
+    for index in 0..a.globals.len() {
+        if a.globals[index].name == name {
+            return some(index);
+        }
+    }
+    none
+}
+
+// ---------- stałe ----------
+
+// Wartość stała jako literał w HIR (`1 << 20` → `1048576`); `none`, gdy to nie stała.
+fn fold(mut a : Analyzer, expr : ExprId) -> ExprId? {
+    let ty : TypeId = a.hir.exprs[expr].ty;
+    let at : Span = a.hir.exprs[expr].span;
+    if ty == types::ERROR {
+        return some(expr);
+    }
+    match a.hir.exprs[expr].kind {
+        ExprKind::Float(_) => return some(expr),
+        ExprKind::Bool(_) => return some(expr),
+        ExprKind::Char(_) => return some(expr),
+        _ => {}
+    }
+    let value : u128 = int_value(a, expr) ?? return none;
+    some(hir::add_expr(a.hir, ExprKind::Int(value), ty, at))
+}
+
+// Wartość wyrażenia całkowitego (w kodzie uzupełnień do dwóch, przycinana później do typu).
+fn int_value(a : Analyzer, expr : ExprId) -> u128? = match a.hir.exprs[expr].kind {
+    ExprKind::Int(value) => some(value),
+    ExprKind::Bool(value) => some(if value { 1 } else { 0 }),
+    ExprKind::Char(value) => some(value as u32 as u128),
+    ExprKind::Cast(inner) => int_value(a, inner),
+    ExprKind::Unary(op, inner) => {
+        let value : u128 = int_value(a, inner) ?? return none;
+        match op {
+            UnaryOp::Negate => some(0 - value),
+            UnaryOp::BitNot => some(~value),
+            UnaryOp::Not => some(if value == 0 { 1 } else { 0 }),
+        }
+    }
+    ExprKind::Binary(op, left, right) => {
+        let l : u128 = int_value(a, left) ?? return none;
+        let r : u128 = int_value(a, right) ?? return none;
+        match op {
+            BinaryOp::Add => some(l + r),
+            BinaryOp::Subtract => some(l - r),
+            BinaryOp::Multiply => some(l * r),
+            BinaryOp::Divide => if r == 0 { none } else { some(l / r) },
+            BinaryOp::Remainder => if r == 0 { none } else { some(l % r) },
+            BinaryOp::BitAnd => some(l & r),
+            BinaryOp::BitOr => some(l | r),
+            BinaryOp::BitXor => some(l ^ r),
+            BinaryOp::ShiftLeft => if r < 128 { some(l << r) } else { none },
+            BinaryOp::ShiftRight => if r < 128 { some(l >> r) } else { none },
+            _ => none,
+        }
+    }
+    _ => none,
+};

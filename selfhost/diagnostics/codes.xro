@@ -16,6 +16,7 @@ public fn title(code : str) -> str = match code {
     "E0007" => "number literal too large",
     "E0008" => "unterminated block comment",
     "E0009" => "invalid directive",
+    "E0010" => "unterminated `fasm` block",
 
     // ----- parser -----
     "E0100" => "unexpected token",
@@ -67,9 +68,17 @@ public fn title(code : str) -> str = match code {
     "E0413" => "use of a moved value",
     "E0414" => "cannot move this value",
     "E0415" => "value changed while borrowed",
+    "E0416" => "operation needs `unsafe`",
+    "E0417" => "invalid `alocator`",
+    "E0418" => "invalid macro",
+    "E0419" => "invalid `async` function",
+    "E0420" => "invalid `fasm` block",
+    "E0421" => "cannot free this value",
 
     // ----- budowanie i linkowanie -----
     "E0500" => "linking failed",
     "E0501" => "code generation failed",
+    "E0502" => "assembler failed",
+    "E0503" => "invalid configuration file",
     _ => "unknown error",
 };

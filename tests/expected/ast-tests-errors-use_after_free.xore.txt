@@ -1,0 +1,5 @@
+$ xore ast tests/errors/use_after_free.xore
+--- exit: 0
+--- stdout
+(fn main () -> unit { (let list : [i32] [1 2]); (free list); (call print (f (.len list))); })
+--- stderr

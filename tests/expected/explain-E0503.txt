@@ -1,0 +1,23 @@
+$ xore explain E0503
+--- exit: 0
+--- stdout
+E0503: invalid configuration file
+
+A configuration file (`xore.toml`, `target.json`, `proc.xml`, `ins.xml`)
+cannot be read.
+
+Erroneous code
+    # xore.toml
+    [package]
+    name = demo        # strings need quotes
+
+Why this happens
+    The project and target files are read before compiling. The message
+    above shows the file, the line and what was expected. `xore init` and
+    `xore target` write correct starting versions of them.
+
+How to fix
+    # xore.toml
+    [package]
+    name = "demo"
+--- stderr

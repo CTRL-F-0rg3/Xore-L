@@ -1,0 +1,11 @@
+$ xore build tests/project --out-dir OUT/project
+--- exit: 0
+--- stdout
+   Compiling configured
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling configured (x86_64-pc-linux-gnu)
+     Created OUT/project/configured
+    Finished
+--- stderr

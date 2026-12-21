@@ -1,0 +1,27 @@
+$ xore build tests/errors/async_mut.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0419]: invalid `async` function
+--> tests/errors/async_mut.xore:1:10
+    |
+  1> async fn bump(mut n : i32) -> unit {
+    |          ^^^^ parameter `n` of an `async` function cannot be `mut`
+  2>     n += 1;
+    |
+= note: the task runs in another thread, after the call has already returned
+= help: return the new value from the function instead
+= docs: run xore explain E0419 for a detailed explanation
+
+error[E0408]: invalid `main` signature
+--> tests/errors/async_mut.xore:4:10
+    |
+  3> }
+  4> async fn main() -> unit {}
+    |          ^^^^ `main` cannot be `async`
+  5>
+    |
+= help: start tasks from `main` and `await` them there
+= docs: run xore explain E0408 for a detailed explanation
+
+error: could not compile `async_mut` due to 2 previous errors

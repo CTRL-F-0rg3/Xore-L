@@ -1,0 +1,28 @@
+$ xore explain E0010
+--- exit: 0
+--- stdout
+E0010: unterminated `fasm` block
+
+A `fasm { ... }` block has no closing `}`.
+
+Erroneous code
+    fn main() -> unit {
+        fasm {
+            mov rax, 1
+    }
+
+Why this happens
+    The text of a `fasm` block is read raw, up to the `}` that matches its
+    `{` (braces inside `;` comments and quoted strings do not count). If the
+    file ends first, the block is never closed.
+
+How to fix
+    fn main() -> unit {
+        fasm {
+            nop
+        }
+    }
+
+See also
+    E0420 (invalid `fasm` block)
+--- stderr

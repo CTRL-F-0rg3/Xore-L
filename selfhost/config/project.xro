@@ -1,0 +1,427 @@
+// Pliki konfiguracji projektu i platformy:
+//
+//     xore.toml     projekt: nazwa, plik główny, co budować, gdzie, dla jakiej platformy
+//     target.json   platforma: triple LLVM, procesor, rozszerzenia, skrypt linkera
+//     proc.xml      opis procesora: model, rozszerzenia, dodatkowe rejestry dla `fasm { }`
+//     ins.xml       własne instrukcje dla `fasm { }` (linia zaczynająca się nazwą → treść)
+//
+// `xore init` tworzy `xore.toml` i `main.xore`, `xore target` — `target.json`, `proc.xml`
+// i `ins.xml` dla tej maszyny. `resolve` łączy je z opcjami z polecenia: to, co podano
+// w poleceniu, wygrywa. Ścieżki w plikach są względem katalogu pliku.
+
+use import std::fs;
+use crate::codegen::compile;
+use crate::codegen::target;
+use crate::codegen::target::OptLevel;
+use crate::config::json;
+use crate::config::toml;
+use crate::config::value;
+use crate::config::value::Value;
+use crate::config::xml;
+use crate::config::xml::Node;
+use crate::driver::options;
+use crate::driver::options::{BuildOptions, Emit};
+use crate::sema::analyzer::AsmInstruction;
+use crate::text::path;
+
+public const PROJECT_FILE : str = "xore.toml";
+
+// Uzupełnia opcje budowania z plików konfiguracji. Przy błędzie: `none` i opis w `error`
+// (z nazwą pliku i numerem linii).
+public fn resolve(own options : BuildOptions, mut error : str) -> BuildOptions? {
+    let mut result : BuildOptions = options;
+
+    // 1. projekt: `xore build` bez pliku, `xore build katalog/` albo `xore build xore.toml`
+    let mut project : str? = none;
+    if result.input.len() == 0 {
+        if not fs::is_file(PROJECT_FILE) {
+            error = "no input file, and no `xore.toml` in this directory (create one with `xore init`)";
+            return none;
+        }
+        project = some(PROJECT_FILE);
+    } elif fs::is_dir(result.input) {
+        let candidate : str = path::join(result.input, PROJECT_FILE);
+        if not fs::is_file(candidate) {
+            error = f"`{result.input}` is a directory without `xore.toml`";
+            return none;
+        }
+        project = some(candidate);
+    } elif path::file_name(result.input) == PROJECT_FILE {
+        project = some(result.input);
+    }
+    match project {
+        some(file) => apply_project(result, file, error) ?? return none,
+        none => {}
+    }
+
+    // 2. platforma z `target.json`
+    match result.target {
+        some(target_file) => {
+            if path::extension(target_file) == "json" {
+                apply_target(result, target_file, error) ?? return none;
+            }
+        }
+        none => {}
+    }
+
+    // 3. procesor i instrukcje
+    match result.processor {
+        some(file) => apply_processor(result, file, error) ?? return none,
+        none => {}
+    }
+    match result.instructions {
+        some(file) => {
+            result.asm_instructions = read_instructions(file, error) ?? return none;
+        }
+        none => {}
+    }
+
+    options::finish(result, error) ?? return none;
+    some(result)
+}
+
+fn read_text(file : str, mut error : str) -> str? {
+    let text : str = fs::read_file(file) catch {
+        error = f"cannot read `{file}`";
+        return none;
+    };
+    some(text)
+}
+
+// ---------- xore.toml ----------
+
+fn apply_project(mut options : BuildOptions, file : str, mut error : str) -> unit? {
+    let text : str = read_text(file, error) ?? return none;
+    let mut message : str = "";
+    let root : Value = toml::parse(text, message) ?? {
+        error = f"{file}:{message}";
+        return none;
+    };
+    let directory : str = path::parent(file);
+
+    let main : str = value::as_text(value::get_path(root, ["package", "main"])) ?? "main.xore";
+    options.input = path::join(directory, main);
+    if not fs::is_file(options.input) {
+        error = f"{file}: the main file `{options.input}` does not exist (set `main` in [package])";
+        return none;
+    }
+    if not is_some(options.name) {
+        options.name = value::as_text(value::get_path(root, ["package", "name"]));
+    }
+    if not options.emit_given {
+        match value::as_text_list(value::get_path(root, ["build", "emit"])) {
+            some(names) => {
+                options.emit = [];
+                for name in names {
+                    let kind : Emit = options::emit_named(name) ?? {
+                        error = f"{file}: unknown `emit` kind `{name}` (use exe, elf, bin, xrb, ll, asm or obj)";
+                        return none;
+                    };
+                    options.emit.push(kind);
+                }
+            }
+            none => {}
+        }
+    }
+    if not options.optimization_given {
+        match value::as_integer(value::get_path(root, ["build", "opt-level"])) {
+            some(level) => {
+                options.optimization = match level {
+                    0 => OptLevel::O0,
+                    1 => OptLevel::O1,
+                    2 => OptLevel::O2,
+                    3 => OptLevel::O3,
+                    _ => {
+                        error = f"{file}: `opt-level` must be 0, 1, 2 or 3, not {level}";
+                        return none;
+                    }
+                };
+            }
+            none => {}
+        }
+    }
+    match value::as_bool(value::get_path(root, ["build", "lib"])) {
+        some(flag) => { options.library = options.library or flag; }
+        none => {}
+    }
+    if not is_some(options.out_dir) {
+        options.out_dir = relative(directory, value::as_text(value::get_path(root, ["build", "out-dir"])));
+    }
+    if not is_some(options.target) {
+        // Nazwa platformy (`aarch64-linux-gnu`) albo plik `target.json`.
+        let target_value : str? = value::as_text(value::get_path(root, ["build", "target"]));
+        options.target = match target_value {
+            some(name) => if path::extension(name) == "json" { some(path::join(directory, name)) } else { some(name) },
+            none => none,
+        };
+    }
+    if not is_some(options.linker_script) {
+        options.linker_script = relative(directory, value::as_text(value::get_path(root, ["build", "linker-script"])));
+    }
+    if not is_some(options.processor) {
+        options.processor = relative(directory, value::as_text(value::get_path(root, ["asm", "processor"])));
+    }
+    if not is_some(options.instructions) {
+        options.instructions = relative(directory, value::as_text(value::get_path(root, ["asm", "instructions"])));
+    }
+    some(())
+}
+
+// ---------- target.json ----------
+
+fn apply_target(mut options : BuildOptions, file : str, mut error : str) -> unit? {
+    let text : str = read_text(file, error) ?? return none;
+    let mut message : str = "";
+    let root : Value = json::parse(text, message) ?? {
+        error = f"{file}:{message}";
+        return none;
+    };
+    let directory : str = path::parent(file);
+    options.target = some(value::as_text(value::get(root, "triple")) ?? {
+        error = f"{file}: missing \"triple\" (e.g. \"x86_64-unknown-linux-gnu\")";
+        return none;
+    });
+    if not is_some(options.cpu) {
+        options.cpu = value::as_text(value::get(root, "cpu"));
+    }
+    if not is_some(options.features) {
+        options.features = value::as_text(value::get(root, "features"));
+    }
+    if not is_some(options.linker_script) {
+        options.linker_script = relative(directory, value::as_text(value::get(root, "linker-script")));
+    }
+    if not is_some(options.processor) {
+        options.processor = relative(directory, value::as_text(value::get(root, "processor")));
+    }
+    if not is_some(options.instructions) {
+        options.instructions = relative(directory, value::as_text(value::get(root, "instructions")));
+    }
+    some(())
+}
+
+// ---------- proc.xml ----------
+
+fn apply_processor(mut options : BuildOptions, file : str, mut error : str) -> unit? {
+    let root : Node = read_xml(file, "processor", error) ?? return none;
+    if not is_some(options.cpu) {
+        options.cpu = match xml::child(root, "cpu") {
+            some(node) => some(xml::trimmed_text(node)),
+            none => xml::attribute(root, "cpu"),
+        };
+    }
+    if not is_some(options.features) {
+        match xml::child(root, "features") {
+            some(node) => {
+                options.features = some(features_text(node));
+            }
+            none => {}
+        }
+    }
+    match xml::child(root, "registers") {
+        some(registers) => {
+            for register in xml::children_named(registers, "register") {
+                let name : str = xml::attribute(register, "name") ?? {
+                    error = f"{file}:{register.line}: `<register>` needs a `name` attribute";
+                    return none;
+                };
+                options.asm_registers.push(name);
+            }
+        }
+        none => {}
+    }
+    some(())
+}
+
+// `<features>+avx2,+fma</features>` albo lista `<feature name="avx2"/>` (`enabled="false"` wyłącza).
+fn features_text(node : Node) -> str {
+    let mut parts : [str] = [];
+    let text : str = xml::trimmed_text(node);
+    if text.len() > 0 {
+        parts.push(text);
+    }
+    for feature in xml::children_named(node, "feature") {
+        match xml::attribute(feature, "name") {
+            some(name) => {
+                let enabled : bool = (xml::attribute(feature, "enabled") ?? "true") != "false";
+                parts.push(if enabled { f"+{name}" } else { f"-{name}" });
+            }
+            none => {}
+        }
+    }
+    join(parts, ",")
+}
+
+// ---------- ins.xml ----------
+
+fn read_instructions(file : str, mut error : str) -> [AsmInstruction]? {
+    let root : Node = read_xml(file, "instructions", error) ?? return none;
+    let mut instructions : [AsmInstruction] = [];
+    for node in xml::children_named(root, "instruction") {
+        let name : str = xml::attribute(node, "name") ?? {
+            error = f"{file}:{node.line}: `<instruction>` needs a `name` attribute";
+            return none;
+        };
+        instructions.push(AsmInstruction { name, text: xml::trimmed_text(node) });
+    }
+    some(instructions)
+}
+
+fn read_xml(file : str, root_name : str, mut error : str) -> Node? {
+    let text : str = read_text(file, error) ?? return none;
+    let mut message : str = "";
+    let root : Node = xml::parse(text, message) ?? {
+        error = f"{file}:{message}";
+        return none;
+    };
+    if root.name != root_name {
+        error = f"{file}:{root.line}: the root element must be `<{root_name}>`, not `<{root.name}>`";
+        return none;
+    }
+    some(root)
+}
+
+// ---------- tworzenie plików ----------
+
+// `xore init [katalog]`: `xore.toml` i `main.xore` (istniejących plików nie nadpisuje).
+public fn init(directory : str, name : str, mut created : [str], mut error : str) -> unit? {
+    if not compile::create_dir_all(directory) {
+        error = f"cannot create `{directory}`";
+        return none;
+    }
+    let project : str = path::join(directory, PROJECT_FILE);
+    write_new(project, project_template(name), created, error) ?? return none;
+    let main : str = path::join(directory, "main.xore");
+    write_new(main, "fn main() -> unit {\n    print(\"Hello from xore!\");\n}\n", created, error) ?? return none;
+    some(())
+}
+
+// `xore target [triple]`: `target.json`, `proc.xml`, `ins.xml` w katalogu `directory`.
+public fn write_target(directory : str, triple : str?, mut created : [str], mut error : str) -> unit? {
+    if not compile::create_dir_all(directory) {
+        error = f"cannot create `{directory}`";
+        return none;
+    }
+    let host : str = target::host_triple();
+    let chosen : str = target::normalize(triple ?? host);
+    let is_host : bool = chosen == target::normalize(host);
+    let cpu : str = if is_host { target::host_cpu() } else { "generic" };
+    let features : str = if is_host { target::host_features() } else { "" };
+    write_new(path::join(directory, "target.json"), target_template(chosen), created, error) ?? return none;
+    write_new(path::join(directory, "proc.xml"), processor_template(chosen, cpu, features), created, error) ?? return none;
+    write_new(path::join(directory, "ins.xml"), INSTRUCTIONS_TEMPLATE, created, error) ?? return none;
+    some(())
+}
+
+// Zapisuje plik, jeśli jeszcze go nie ma (istniejący zostaje — to konfiguracja użytkownika).
+fn write_new(file : str, text : str, mut created : [str], mut error : str) -> unit? {
+    if fs::exists(file) {
+        return some(());
+    }
+    if not compile::write_file(file, text) {
+        error = f"cannot write `{file}`";
+        return none;
+    }
+    created.push(file);
+    some(())
+}
+
+fn project_template(name : str) -> str = f"# xore project. `xore build` and `xore run` without a file read this.
+
+[package]
+name = \"{name}\"
+version = \"0.1.0\"
+main = \"main.xore\"
+
+[build]
+emit = [\"exe\"]               # exe, elf, bin, xrb, ll, asm, obj
+opt-level = 2
+out-dir = \"build\"
+# target = \"target.json\"     # platform file from `xore target`, or a triple
+# linker-script = \"link.ld\"  # for elf/bin images
+# lib = true                 # build a library (lib.xrb + lib.xrh)
+
+[asm]
+# processor = \"proc.xml\"     # cpu, features and extra registers
+# instructions = \"ins.xml\"   # extra instructions for `fasm \{ \}`
+";
+
+fn target_template(triple : str) -> str = f"\{
+  \"triple\": {json::quote(triple)},
+  \"processor\": \"proc.xml\",
+  \"instructions\": \"ins.xml\",
+  \"linker-script\": null
+\}
+";
+
+fn processor_template(triple : str, cpu : str, features : str) -> str {
+    let mut feature_lines : str = "";
+    for feature in split_commas(features) {
+        if feature.len() > 1 and feature[0] == '+' as u8 {
+            feature_lines = f"{feature_lines}    <feature name=\"{xml::escape(feature[1..feature.len()])}\"/>\n";
+        }
+    }
+    f"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!-- Processor for {xml::escape(triple)}. `cpu` and the features go to LLVM;
+     registers listed here are treated as changed when a `fasm \{ \}` block names them. -->
+<processor name=\"{xml::escape(cpu)}\">
+  <cpu>{xml::escape(cpu)}</cpu>
+  <features>
+{feature_lines}  </features>
+  <registers>
+    <!-- <register name=\"cr3\"/> -->
+  </registers>
+</processor>
+"
+}
+
+const INSTRUCTIONS_TEMPLATE : str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!-- Extra instructions for `fasm { }` blocks. A line that starts with the name is
+     replaced by the body (several lines are fine; `{variable}` operands work too). -->
+<instructions>
+  <instruction name=\"spin_pause\">pause</instruction>
+  <!--
+  <instruction name=\"save_flags\">
+    pushfq
+    pop {flags}
+  </instruction>
+  -->
+</instructions>
+";
+
+// ---------- pomocnicze ----------
+
+fn relative(directory : str, file : str?) -> str? = match file {
+    some(name) => some(path::join(directory, name)),
+    none => none,
+};
+
+fn is_some(value : str?) -> bool = match value {
+    some(_) => true,
+    none => false,
+};
+
+fn split_commas(text : str) -> [str] {
+    let mut parts : [str] = [];
+    let mut start : usize = 0;
+    for index in 0..text.len() {
+        if text[index] == ',' as u8 {
+            parts.push(text[start..index]);
+            start = index + 1;
+        }
+    }
+    if start < text.len() {
+        parts.push(text[start..text.len()]);
+    }
+    parts
+}
+
+fn join(parts : [str], separator : str) -> str {
+    let mut text : str = "";
+    for index in 0..parts.len() {
+        if index > 0 {
+            text = f"{text}{separator}";
+        }
+        text = f"{text}{parts[index]}";
+    }
+    text
+}

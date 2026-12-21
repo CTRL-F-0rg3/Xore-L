@@ -1,0 +1,5 @@
+$ xore check tests/errors/async_mut.xore
+--- exit: 0
+--- stdout
+    Checked 1 file(s)
+--- stderr

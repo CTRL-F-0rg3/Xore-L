@@ -1,0 +1,6 @@
+$ xore ast tests/errors/fasm_bad.xore
+--- exit: 0
+--- stdout
+(fasm "\n    mov rax,\n")
+(fn main () -> unit { })
+--- stderr

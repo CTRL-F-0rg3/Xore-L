@@ -28,6 +28,7 @@ use crate::codegen::control;
 use crate::codegen::expressions;
 use crate::codegen::glue;
 use crate::codegen::llvm;
+use crate::codegen::lowlevel;
 use crate::codegen::llvm::Llvm;
 use crate::codegen::types;
 use crate::codegen::types::{FALLIBLE_ERROR, FALLIBLE_IS_ERROR, FALLIBLE_VALUE, OPTIONAL_PRESENT, OPTIONAL_VALUE, Types};
@@ -43,6 +44,15 @@ public struct Loop {
     public break_to          : usize,
     public scope_depth       : usize,
     public temporaries_depth : usize,
+    // Ile regionów było otwartych przed pętlą (te w środku `break`/`continue` zamykają).
+    public region_depth      : usize,
+}
+
+// Otwarty `region nazwa { }`: ramka areny (`alloca`) i zmienne spoza regionu zmieniane
+// w środku — ich wartości trzeba skopiować z areny, zanim pamięć regionu zniknie.
+public struct Region {
+    public frame     : usize,
+    public copy_back : [LocalId],
 }
 
 public struct Gen {
@@ -51,6 +61,11 @@ public struct Gen {
     public types   : Types,
     // Program dla systemu (panika przez `std::rt::panic`) czy bez (`llvm.trap`).
     public hosted  : bool,
+    // Pamięć przez `xore.heap.*` (jest `alocator { }` albo `region`) zamiast prosto z `malloc`.
+    public custom_heap : bool,
+    // Program ma `alocator { }` (pamięć z `xore.alocator.alloc`/`free`) / używa regionów.
+    public user_allocator : bool,
+    public uses_regions   : bool,
     // Napisy już umieszczone w module — każdy tekst zapisujemy raz.
     strings_text   : [str],
     strings_value  : [usize],
@@ -63,6 +78,8 @@ public struct Gen {
     public local_types : [TypeId],
     // Otwarte pętle, od najbardziej zewnętrznej.
     public loops       : [Loop],
+    // Otwarte regiony, od najbardziej zewnętrznego.
+    public regions     : [Region],
     // Flaga "ma wartość" dla zmiennych, które trzeba zwalniać.
     drop_flags         : [usize?],
     // Otwarte bloki i ich zmienne do zwolnienia, od najbardziej zewnętrznego.
@@ -82,6 +99,9 @@ public fn new(l : Llvm, own types : Types, hosted : bool) -> Gen = Gen {
     l,
     types,
     hosted,
+    custom_heap: false,
+    user_allocator: false,
+    uses_regions: false,
     strings_text: [],
     strings_value: [],
     function: 0,
@@ -89,6 +109,7 @@ public fn new(l : Llvm, own types : Types, hosted : bool) -> Gen = Gen {
     locals: [],
     local_types: [],
     loops: [],
+    regions: [],
     drop_flags: [],
     scopes: [],
     temporary_slots: [],
@@ -194,6 +215,7 @@ fn generate_function(mut g : Gen, a : Analyzer, id : FunctionId, body : Body) ->
     g.locals = locals;
     g.local_types = local_types;
     g.loops = [];
+    g.regions = [];
     g.drop_flags = drop_flags;
     g.scopes = [];
     g.temporary_slots = [];
@@ -292,9 +314,12 @@ fn close_open_blocks(g : Gen) -> unit {
 
 // Poprawny wynik: `return x` albo ostatnie wyrażenie ciała.
 public fn return_success(mut g : Gen, a : Analyzer, value : usize) -> unit {
-    llvm::store(g.l, value, g.success_value);
+    // Wynik zrobiony w regionie musi przeżyć jego pamięć: kopia poza areną.
+    let result : usize = lowlevel::leave_regions(g, a, 0, value, a.functions[g.function].returns);
+    llvm::store(g.l, result, g.success_value);
     drop_temporaries_from(g, a, 0);
     drop_scopes_from(g, a, 0);
+    lowlevel::release_regions(g, 0);
     llvm::branch(g.l, g.success_block);
 }
 
@@ -302,14 +327,16 @@ public fn return_success(mut g : Gen, a : Analyzer, value : usize) -> unit {
 public fn return_error(mut g : Gen, a : Analyzer, error : usize) -> unit {
     let returns : TypeId = a.functions[g.function].returns;
     let error_type : TypeId = a.functions[g.function].error ?? 0;
+    let error_value : usize = lowlevel::leave_regions(g, a, 0, error, error_type);
     let fallible_type : usize = types::fallible(g.types, g.l, a, returns, error_type);
     let mut result : usize = llvm::poison(fallible_type);
     result = llvm::insert_value(g.l, result, llvm::const_bool(g.l, true), FALLIBLE_IS_ERROR);
-    result = llvm::insert_value(g.l, result, error, FALLIBLE_ERROR);
+    result = llvm::insert_value(g.l, result, error_value, FALLIBLE_ERROR);
     let slot : usize = g.result ?? 0;
     llvm::store(g.l, result, slot);
     drop_temporaries_from(g, a, 0);
     drop_scopes_from(g, a, 0);
+    lowlevel::release_regions(g, 0);
     llvm::branch(g.l, g.exit_block);
 }
 
@@ -439,7 +466,7 @@ public fn drop_scopes_from(mut g : Gen, a : Analyzer, depth : usize) -> unit {
     }
 }
 
-fn drop_local(mut g : Gen, a : Analyzer, local : LocalId) -> unit {
+public fn drop_local(mut g : Gen, a : Analyzer, local : LocalId) -> unit {
     let flag : usize = g.drop_flags[local] ?? return;
     let alive : usize = llvm::load(g.l, llvm::bool_type(g.l), flag);
     let drop_block : usize = new_block(g, "drop");
@@ -461,6 +488,9 @@ public fn set_alive(g : Gen, local : LocalId, alive : bool) -> unit {
         none => {}
     }
 }
+
+// Flaga "ma wartość" zmiennej (adres `i1`), jeśli ją ma.
+public fn alive_flag(g : Gen, local : LocalId) -> usize? = g.drop_flags[local];
 
 // Czy zmienna ma flagę (jest właścicielem wartości, którą trzeba zwolnić)?
 public fn has_drop_flag(g : Gen, local : LocalId) -> bool = is_some(g.drop_flags[local]);
@@ -513,6 +543,8 @@ fn generate_statement(mut g : Gen, a : Analyzer, statement : Stmt) -> bool {
                 return false;
             }
         }
+        // `free x;` — zwalnia teraz (flaga "ma wartość" gaśnie, więc koniec bloku już nie zwalnia).
+        Stmt::Free(local, _) => drop_local(g, a, local),
     }
     true
 }

@@ -1,0 +1,11 @@
+$ xore build tests/programs/regions.xore --out-dir OUT/program-regions
+--- exit: 0
+--- stdout
+   Compiling regions
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling regions (x86_64-pc-linux-gnu)
+     Created OUT/program-regions/regions
+    Finished
+--- stderr

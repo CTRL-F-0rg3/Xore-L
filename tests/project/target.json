@@ -1,0 +1,7 @@
+{
+  "triple": "x86_64-pc-linux-gnu",
+  "cpu": "x86-64",
+  "processor": "proc.xml",
+  "instructions": "ins.xml",
+  "linker-script": null
+}

@@ -12,6 +12,8 @@
         { "include": "#chars" },
         { "include": "#numbers" },
         { "include": "#declarations" },
+        { "include": "#fasm" },
+        { "include": "#macros" },
         { "include": "#keywords" },
         { "include": "#types" },
         { "include": "#calls" },
@@ -89,10 +91,42 @@
           "captures": { "1": { "name": "keyword.declaration.impl.xore" }, "2": { "name": "entity.name.type.xore" } } }
       ]
     },
+    "macros": {
+      "patterns": [
+        { "match": "(!makro)\\s+([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.declaration.macro.xore" }, "2": { "name": "entity.name.function.macro.xore" } } }
+      ]
+    },
+    "fasm": {
+      "patterns": [
+        { "begin": "\\b(fasm)\\s*(\\{)",
+          "beginCaptures": { "1": { "name": "keyword.other.fasm.xore" }, "2": { "name": "punctuation.section.block.begin.xore" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.xore" } },
+          "contentName": "meta.embedded.block.asm.xore",
+          "patterns": [
+            { "name": "comment.line.semicolon.asm.xore", "match": ";.*$" },
+            { "name": "string.quoted.asm.xore", "match": "\"[^\"]*\"|'[^']*'" },
+            { "name": "variable.parameter.operand.xore", "match": "\\{[A-Za-z_]\\w*\\}" },
+            { "name": "variable.language.register.asm.xore", "match": "\\b([re]?[abcd]x|[abcd][lh]|[re]?(si|di|sp|bp)|r(8|9|1[0-5])[dwb]?|[xyz]mm\\d+|k[0-7]|cr\\d|[cdefgs]s)\\b" },
+            { "name": "constant.numeric.asm.xore", "match": "\\b(0x[0-9A-Fa-f]+|[0-9][0-9A-Fa-f]*h|\\d+)\\b" },
+            { "name": "storage.type.asm.xore", "match": "\\b(byte|word|dword|qword|tword|xword|yword|zword|ptr)\\b" },
+            { "name": "keyword.other.directive.asm.xore", "match": "\\b(format|section|public|extrn|db|dw|dd|dq|rb|rw|rd|rq|align|use16|use32|use64|org|macro|struc|equ)\\b" },
+            { "name": "entity.name.label.asm.xore", "match": "^\\s*[A-Za-z_.][\\w.]*:" },
+            { "name": "keyword.mnemonic.asm.xore", "match": "^\\s*[a-z][a-z0-9]*\\b" }
+          ]
+        }
+      ]
+    },
     "keywords": {
       "patterns": [
         { "name": "keyword.control.import.xore", "match": "\\b(use|import|crate|as)\\b" },
         { "name": "keyword.control.xore", "match": "\\b(if|elif|else|match|for|in|while|break|continue|return|fail|catch)\\b" },
+        { "name": "keyword.other.unsafe.xore", "match": "\\b(unsafe|alocator)\\b" },
+        { "match": "\\b(region)\\s+([A-Za-z_]\\w*)(?=\\s*\\{)",
+          "captures": { "1": { "name": "keyword.other.region.xore" }, "2": { "name": "entity.name.label.xore" } } },
+        { "match": "\\b(free)\\s+(?=[A-Za-z_]\\w*\\s*;)",
+          "captures": { "1": { "name": "keyword.other.free.xore" } } },
         { "name": "storage.modifier.xore", "match": "\\b(let|mut|own|const|public|private|pure|inline|async|await|extern)\\b" },
         { "name": "keyword.other.contract.xore", "match": "\\b(where|requires|ensures)\\b" },
         { "name": "keyword.declaration.xore", "match": "\\b(fn|struct|enum|type|trait|impl)\\b" },

@@ -1,0 +1,18 @@
+# xore project. `xore build` and `xore run` without a file read this.
+
+[package]
+name = "new_app"
+version = "0.1.0"
+main = "main.xore"
+
+[build]
+emit = ["exe"]               # exe, elf, bin, xrb, ll, asm, obj
+opt-level = 2
+out-dir = "build"
+# target = "target.json"     # platform file from `xore target`, or a triple
+# linker-script = "link.ld"  # for elf/bin images
+# lib = true                 # build a library (lib.xrb + lib.xrh)
+
+[asm]
+# processor = "proc.xml"     # cpu, features and extra registers
+# instructions = "ins.xml"   # extra instructions for `fasm { }`

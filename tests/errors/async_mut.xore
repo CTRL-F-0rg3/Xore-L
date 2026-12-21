@@ -1,0 +1,4 @@
+async fn bump(mut n : i32) -> unit {
+    n += 1;
+}
+async fn main() -> unit {}

@@ -1,0 +1,29 @@
+$ xore explain E0420
+--- exit: 0
+--- stdout
+E0420: invalid `fasm` block
+
+A `fasm { }` block inside a function uses a name that is not a variable, or
+a variable that does not fit in a register.
+
+Erroneous code
+    let text : str = "hi";
+    fasm {
+        mov rax, {text}
+    }
+
+Why this happens
+    Inside a function `{name}` in a `fasm` block stands for the value of a
+    variable, placed in a register. Only integers, `bool`, `char` and
+    pointers fit in a register. A variable declared with `mut` is also
+    written back after the block.
+
+How to fix
+    let mut count : i64 = 0;
+    fasm {
+        inc {count}
+    }
+
+See also
+    E0416 (operation needs `unsafe`), E0010 (unterminated `fasm` block)
+--- stderr

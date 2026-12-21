@@ -68,6 +68,16 @@ public fn parse_statement(mut p : Parser, top_level : bool) -> Parsed ! Reported
             let constant : Const = parse_const(p)?;
             return statement(p, StmtKind::Const(constant), start);
         }
+        // `free x;` — `free` nie jest słowem kluczowym (alokator ma funkcję `free`),
+        // więc instrukcję poznajemy po nazwie zmiennej tuż za nim.
+        TokenKind::Ident(word) => {
+            if word == "free" and is_ident(parser::nth_kind(p, 1)) {
+                parser::bump(p);
+                let name : Ident = parser::expect_ident(p, "the variable to free")?;
+                parser::expect_semicolon(p)?;
+                return statement(p, StmtKind::Free(name), start);
+            }
+        }
         _ => {}
     }
 
@@ -135,7 +145,15 @@ public fn parse_const(mut p : Parser) -> Const ! Reported {
     Const { name, ty, value }
 }
 
+fn is_ident(kind : TokenKind) -> bool = match kind {
+    TokenKind::Ident(_) => true,
+    _ => false,
+};
+
 fn at_block_like_start(p : Parser) -> bool {
+    if expressions::at_low_level_start(p) {
+        return true;
+    }
     match parser::kind(p) {
         TokenKind::LBrace | TokenKind::Keyword(Keyword::If) | TokenKind::Keyword(Keyword::Match)
         | TokenKind::Keyword(Keyword::For) | TokenKind::Keyword(Keyword::While) => true,
@@ -177,7 +195,8 @@ fn parse_block_like_statement(mut p : Parser) -> ExprId ! Reported {
 // Czy wyrażenie kończy się blokiem i może stać jako instrukcja bez `;`?
 fn is_block_like(p : Parser, expr : ExprId) -> bool {
     match p.ast.exprs[expr].kind {
-        ExprKind::Block(_) | ExprKind::If(_, _) | ExprKind::Match(_, _) | ExprKind::For(_, _, _) | ExprKind::While(_, _) => true,
+        ExprKind::Block(_) | ExprKind::If(_, _) | ExprKind::Match(_, _) | ExprKind::For(_, _, _) | ExprKind::While(_, _)
+        | ExprKind::Unsafe(_) | ExprKind::Region(_, _) | ExprKind::Asm(_, _) => true,
         _ => false,
     }
 }

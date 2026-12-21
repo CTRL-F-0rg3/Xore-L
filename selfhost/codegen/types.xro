@@ -6,7 +6,7 @@
 //     char          -> i32 (kod Unicode)      [T; N]     -> [N x T]
 //     Shape (enum)  -> %app.Shape = { i32, [K x i64] } (numer wariantu, dane)
 //     T ! E         -> { i1, T, E }           [T] (lista) -> { ptr, i64, i64 }
-//     T?            -> { i1, T }
+//     T?            -> { i1, T }               *T, async T -> ptr
 //
 // Dane wariantu enuma to struktura jego pól, np. `{ double }` dla `Circle(f64)`, zapisana
 // w obszarze `[K x i64]`, który mieści największy wariant. Funkcje zwracające `unit` mają
@@ -173,6 +173,9 @@ public fn value(types : Types, l : Llvm, a : Analyzer, ty : TypeId) -> usize = m
     TypeKind::Fallible(ok, error) => fallible(types, l, a, ok, error),
     TypeKind::List(_) => list_type(l),
     TypeKind::Optional(inner) => llvm::struct_type(l, [llvm::bool_type(l), value(types, l, a, inner)]),
+    // Wskaźnik to adres; zadanie to adres jego bloku na stercie (`{ wątek, wynik, argumenty }`).
+    TypeKind::Pointer(_) => llvm::pointer_type(l),
+    TypeKind::Task(_) => llvm::pointer_type(l),
 };
 
 public fn list_type(l : Llvm) -> usize = llvm::struct_type(l, [llvm::pointer_type(l), llvm::int_type(l, 64), llvm::int_type(l, 64)]);

@@ -62,6 +62,8 @@ struct Checker {
     // Większe od zera w pierwszym przejściu przez pętlę (wtedy nie zgłaszamy błędów;
     // drugie przejście znajdzie te same i dodatkowo te z poprzedniego obrotu).
     quiet         : u32,
+    // Miejsca `free x;` — w komunikacie E0413 piszemy wtedy „freed”, a nie „moved”.
+    free_spans    : [Span],
 }
 
 // Sprawdza funkcję i oznacza przeniesienia (`Local` → `Move`) w jej HIR.
@@ -73,6 +75,7 @@ public fn check_body(mut a : Analyzer, body : Body) -> unit {
         frozen_locals: [],
         frozen_spans: [],
         quiet: 0,
+        free_spans: [],
     };
     block(o, a, body.block, Use::Move);
     match body.postcondition {
@@ -107,6 +110,14 @@ fn block(mut o : Checker, mut a : Analyzer, id : BlockId, usage : Use) -> unit {
                 revive(o, local);
             }
             Stmt::Expr(value) => expr(o, a, value, Use::Borrow),
+            // `free x;` — wartość odchodzi jak przy przeniesieniu (później `x` = E0413).
+            Stmt::Free(local, at) => {
+                if is_owned(a, o.locals[local].ty) and o.locals[local].ownership == Ownership::Owned {
+                    require_not_moved(o, a, local, at);
+                    move_owned(o, a, local, at);
+                    o.free_spans.push(at);
+                }
+            }
         }
     }
     // Wartość bloku z listami zawsze z niego wychodzi (zmienne bloku zaraz znikną),
@@ -300,6 +311,32 @@ fn expr(mut o : Checker, mut a : Analyzer, id : ExprId, usage : Use) -> unit {
             };
             assign(o, a, target, compound, at);
         }
+
+        // `unsafe`: przeniesienia śledzimy dalej (generator potrzebuje flag), ale bez błędów.
+        ExprKind::Unsafe(inner) => {
+            o.quiet += 1;
+            block(o, a, inner, usage);
+            o.quiet -= 1;
+        }
+        ExprKind::Region(inner, _) => block(o, a, inner, usage),
+        ExprKind::Asm(code) => {
+            for input in code.inputs {
+                expr(o, a, input, Use::Borrow);
+            }
+        }
+        ExprKind::PointerIndex(pointer, index) => {
+            expr(o, a, pointer, Use::Borrow);
+            expr(o, a, index, Use::Borrow);
+        }
+        ExprKind::PointerRead(pointer) => expr(o, a, pointer, Use::Borrow),
+        ExprKind::PointerWrite(pointer, value) => {
+            expr(o, a, pointer, Use::Borrow);
+            expr(o, a, value, Use::Borrow);
+        }
+        // Argumenty `async fn` należą do zadania (zwykłe parametry mają typy bez list).
+        ExprKind::Spawn(_, arguments) => move_all(o, a, arguments),
+        // `await` zużywa zadanie.
+        ExprKind::Await(task) => expr(o, a, task, Use::Move),
         _ => {}
     }
 }
@@ -453,6 +490,12 @@ fn loop_turn(mut o : Checker, mut a : Analyzer, condition : ExprId?, body : Bloc
 fn assign(mut o : Checker, mut a : Analyzer, target : PlaceId, compound : bool, at : Span) -> unit {
     let target_type : TypeId = a.hir.places[target].ty;
     match a.hir.places[target].kind {
+        PlaceKind::Global(_) => return,
+        PlaceKind::Pointer(pointer, index) => {
+            expr(o, a, pointer, Use::Borrow);
+            expr(o, a, index, Use::Borrow);
+            return;
+        }
         PlaceKind::Local(local) => {
             if compound {
                 require_not_moved(o, a, local, at);
@@ -469,6 +512,11 @@ fn assign(mut o : Checker, mut a : Analyzer, target : PlaceId, compound : bool, 
         _ => {}
     }
     // Pole albo element: zmienna, do której należą, musi mieć wartość i nie może być pożyczona.
+    // (Pole wartości wskazywanej przez wskaźnik, `p[i].x = 1`, nie należy do żadnej zmiennej.)
+    if not in_local(a, target) {
+        place_indices(o, a, target);
+        return;
+    }
     let root : LocalId = place_local(a, target);
     require_not_moved(o, a, root, at);
     check_not_frozen(o, a, root, at);
@@ -487,8 +535,22 @@ fn place_indices(mut o : Checker, mut a : Analyzer, place : PlaceId) -> unit {
             place_indices(o, a, base);
             expr(o, a, index, Use::Borrow);
         }
+        PlaceKind::Global(_) => {}
+        PlaceKind::Pointer(pointer, index) => {
+            expr(o, a, pointer, Use::Borrow);
+            expr(o, a, index, Use::Borrow);
+        }
     }
 }
+
+// Czy miejsce leży w zmiennej lokalnej (a nie w zmiennej globalnej albo pod wskaźnikiem)?
+fn in_local(a : Analyzer, place : PlaceId) -> bool = match a.hir.places[place].kind {
+    PlaceKind::Local(_) => true,
+    PlaceKind::Field(base, _) => in_local(a, base),
+    PlaceKind::Index(base, _) => in_local(a, base),
+    PlaceKind::Global(_) => false,
+    PlaceKind::Pointer(_, _) => false,
+};
 
 // Miejsce `value` zostanie zmienione (argument `mut`, `push`, `pop`).
 fn mutation(mut o : Checker, mut a : Analyzer, value : ExprId, changes_list : bool) -> unit {
@@ -620,13 +682,24 @@ fn move_owned(mut o : Checker, mut a : Analyzer, local : LocalId, at : Span) -> 
 fn require_not_moved(mut o : Checker, mut a : Analyzer, local : LocalId, at : Span) -> unit {
     let moved : Span = moved_at(o, local) ?? return;
     let name : str = o.locals[local].name;
-    let mut error : Diagnostic = error_at("E0413", at).label(f"`{name}` is used here after it was moved");
-    if moved == at {
-        error = error.note("it was moved here in the previous turn of the loop");
-    } else {
-        error = error.secondary(moved, f"`{name}` was moved here");
+    let mut freed : bool = false;
+    for span in o.free_spans {
+        if span == moved {
+            freed = true;
+        }
     }
-    error = error.help(f"give `{name}` a new value first, or move a copy: `{name}.clone()`");
+    let what : str = if freed { "freed" } else { "moved" };
+    let mut error : Diagnostic = error_at("E0413", at).label(f"`{name}` is used here after it was {what}");
+    if moved == at {
+        error = error.note(f"it was {what} here in the previous turn of the loop");
+    } else {
+        error = error.secondary(moved, f"`{name}` was {what} here");
+    }
+    if freed {
+        error = error.help(f"give `{name}` a new value first, or free it after its last use");
+    } else {
+        error = error.help(f"give `{name}` a new value first, or move a copy: `{name}.clone()`");
+    }
     report(o, a, error);
     // Jeden błąd na przeniesienie wystarczy.
     revive(o, local);
@@ -703,8 +776,11 @@ public fn place_root(a : Analyzer, id : ExprId) -> LocalId? = match a.hir.exprs[
     _ => none,
 };
 
+// Miejsca globalne i przez wskaźnik nie mają zmiennej — `assign` obsługuje je wcześniej.
 fn place_local(a : Analyzer, place : PlaceId) -> LocalId = match a.hir.places[place].kind {
     PlaceKind::Local(local) => local,
     PlaceKind::Field(base, _) => place_local(a, base),
     PlaceKind::Index(base, _) => place_local(a, base),
+    PlaceKind::Global(_) => 0,
+    PlaceKind::Pointer(_, _) => 0,
 };

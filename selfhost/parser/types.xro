@@ -22,6 +22,29 @@ public fn parse_type(mut p : Parser) -> TypeId ! Reported {
                 add_type(p, TypeKind::Tuple(elements), begin)
             }
         }
+        // `*T` — wskaźnik; `**T` to wskaźnik na wskaźnik (lekser widzi tu jeden token `**`).
+        TokenKind::Star => {
+            parser::bump(p);
+            let target : TypeId = parse_type(p)?;
+            add_type(p, TypeKind::Pointer(target), begin)
+        }
+        TokenKind::StarStar => {
+            parser::bump(p);
+            let target : TypeId = parse_type(p)?;
+            let inner : TypeId = add_type(p, TypeKind::Pointer(target), begin + 1);
+            add_type(p, TypeKind::Pointer(inner), begin)
+        }
+        // `async T` — zadanie w osobnym wątku
+        // `async T ! E` — zadanie funkcji, która może zwrócić błąd.
+        TokenKind::Keyword(Keyword::Async) => {
+            parser::bump(p);
+            let result : TypeId = parse_type(p)?;
+            let mut error : TypeId? = none;
+            if parser::eat(p, TokenKind::Bang) {
+                error = some(parse_type(p)?);
+            }
+            add_type(p, TypeKind::Async(result, error), begin)
+        }
         TokenKind::Keyword(Keyword::Fn) => {
             parser::bump(p);
             let open : usize = parser::expect(p, TokenKind::LParen)?;

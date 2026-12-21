@@ -18,6 +18,7 @@ use crate::syntax::ast::{
 };
 use crate::syntax::ast;
 use crate::text::format;
+use crate::text::utf8;
 
 public fn write_module(tree : Ast, module : Module) -> unit {
     for item in module.items {
@@ -113,6 +114,30 @@ fn write_item(tree : Ast, item : Item, depth : usize) -> unit {
             text(")");
         }
         ItemKind::Statement(statement) => write_statement(tree, statement),
+        ItemKind::Allocator(items) => {
+            text("(alocator");
+            members(tree, items, depth);
+        }
+        ItemKind::Asm(body, _) => {
+            text("(fasm ");
+            string_raw(body);
+            text(")");
+        }
+        ItemKind::Macro(definition) => {
+            text("(makro ");
+            visibility(item.is_public);
+            text(definition.name.name);
+            text(" (");
+            for index in 0..definition.parameters.len() {
+                if index > 0 {
+                    text(" ");
+                }
+                text(definition.parameters[index].name);
+            }
+            text(") ");
+            write_expr(tree, definition.body);
+            text(")");
+        }
     }
     text("\n");
 }
@@ -445,6 +470,21 @@ fn write_type(tree : Ast, id : TypeId) -> unit {
             write_type(tree, inner);
             text("?");
         }
+        TypeKind::Pointer(target) => {
+            text("*");
+            write_type(tree, target);
+        }
+        TypeKind::Async(result, error) => {
+            text("async ");
+            write_type(tree, result);
+            match error {
+                some(error) => {
+                    text(" ! ");
+                    write_type(tree, error);
+                }
+                none => {}
+            }
+        }
     }
 }
 
@@ -565,6 +605,11 @@ fn write_statement(tree : Ast, statement : Stmt) -> unit {
             text(")");
         }
         StmtKind::Expr(expr) => write_expr(tree, expr),
+        StmtKind::Free(name) => {
+            text("(free ");
+            text(name.name);
+            text(")");
+        }
     }
     text(";");
 }
@@ -870,7 +915,35 @@ fn write_expr(tree : Ast, id : ExprId) -> unit {
         }
         ExprKind::Break => text("break"),
         ExprKind::Continue => text("continue"),
+        ExprKind::Unsafe(body) => {
+            text("(unsafe ");
+            write_block(tree, body);
+            text(")");
+        }
+        ExprKind::Region(name, body) => {
+            text("(region ");
+            text(name.name);
+            text(" ");
+            write_block(tree, body);
+            text(")");
+        }
+        ExprKind::Asm(body, _) => {
+            text("(fasm ");
+            string_raw(body);
+            text(")");
+        }
     }
+}
+
+// Surowy tekst (bez rozwijania sekwencji ucieczki) w cudzysłowie, np. kod asemblera.
+fn string_raw(raw : str) -> unit {
+    text("\"");
+    let mut position : usize = 0;
+    while position < raw.len() {
+        dump::write_escaped(utf8::char_at(raw, position), '"');
+        position += utf8::char_length(raw[position]);
+    }
+    text("\"");
 }
 
 fn field_init(tree : Ast, field : FieldInit) -> unit {

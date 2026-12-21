@@ -1,0 +1,23 @@
+$ xore explain E0418
+--- exit: 0
+--- stdout
+E0418: invalid macro
+
+A macro is defined twice, called with the wrong number of arguments, or
+expands into itself too many times.
+
+Erroneous code
+    !makro square(x) = x * x;
+    let n : i32 = square(2, 3);
+
+Why this happens
+    A `!makro` is called like a function, but its body is pasted in place of
+    the call, with each parameter replaced by the argument's code. So the
+    number of arguments must match the parameters exactly. A macro that
+    calls itself is expanded again and again; after 64 levels the compiler
+    stops.
+
+How to fix
+    !makro square(x) = x * x;
+    let n : i32 = square(3);
+--- stderr

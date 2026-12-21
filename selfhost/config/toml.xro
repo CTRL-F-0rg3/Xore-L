@@ -1,0 +1,409 @@
+// Czytanie TOML (`xore.toml`) — ta część formatu, której potrzebuje konfiguracja projektu:
+//
+//     # komentarz
+//     [package]                  tabela; także [a.b]
+//     name = "demo"              napisy "..." (z \n \t \" \\ \uXXXX) i '...' (bez ucieczek)
+//     version = 3                liczby całkowite (1_000, 0x1F), zmiennoprzecinkowe, true/false
+//     emit = ["exe", "elf"]      listy (także w kilku liniach)
+//     cpu.name = "znver4"        klucze z kropkami
+//     point = { x = 1, y = 2 }   tabele w linii
+//
+// Wynik to `Value::Table` z zagnieżdżonymi tabelami. Przy błędzie: `none` i opis
+// `<linia>: <co jest nie tak>` w `error`.
+
+use crate::config::value;
+use crate::config::value::{Entry, Reader, Value};
+use crate::text::number;
+
+public fn parse(text : str, mut error : str) -> Value? {
+    let mut r : Reader = value::reader(text);
+    let mut root : [Entry] = [];
+    let mut section : [str] = [];
+    while true {
+        value::skip_whitespace(r);
+        if value::at_end(r) {
+            break;
+        }
+        let byte : u8 = value::peek(r);
+        if byte == '#' as u8 {
+            skip_comment(r);
+            continue;
+        }
+        if byte == '[' as u8 {
+            value::advance(r);
+            if value::peek(r) == '[' as u8 {
+                error = f"{r.line}: arrays of tables (`[[...]]`) are not supported";
+                return none;
+            }
+            section = parse_key(r, error) ?? return none;
+            value::skip_spaces(r);
+            if not value::accept(r, "]") {
+                error = f"{r.line}: expected `]` after the table name, found {value::describe(r)}";
+                return none;
+            }
+            // Pusta tabela też ma istnieć (`[package]` bez kluczy).
+            insert(root, section, Value::Table([]), false);
+            end_of_line(r, error) ?? return none;
+            continue;
+        }
+        let key : [str] = parse_key(r, error) ?? return none;
+        value::skip_spaces(r);
+        if not value::accept(r, "=") {
+            error = f"{r.line}: expected `=` after the key, found {value::describe(r)}";
+            return none;
+        }
+        value::skip_spaces(r);
+        let item : Value = parse_value(r, error) ?? return none;
+        let mut full : [str] = section.clone();
+        for part in key {
+            full.push(part);
+        }
+        if not insert(root, full, item, true) {
+            let name : str = join(full, ".");
+            error = f"{r.line}: `{name}` is defined twice";
+            return none;
+        }
+        end_of_line(r, error) ?? return none;
+    }
+    some(Value::Table(root))
+}
+
+fn skip_comment(mut r : Reader) -> unit {
+    while not value::at_end(r) and value::peek(r) != '\n' as u8 {
+        value::advance(r);
+    }
+}
+
+// Po wartości: tylko komentarz albo koniec linii.
+fn end_of_line(mut r : Reader, mut error : str) -> unit? {
+    value::skip_spaces(r);
+    if value::peek(r) == '#' as u8 {
+        skip_comment(r);
+    }
+    if value::at_end(r) or value::peek(r) == '\n' as u8 {
+        return some(());
+    }
+    error = f"{r.line}: expected the end of the line, found {value::describe(r)}";
+    none
+}
+
+// `name`, `"quoted key"`, `a.b.c`
+fn parse_key(mut r : Reader, mut error : str) -> [str]? {
+    let mut parts : [str] = [];
+    while true {
+        value::skip_spaces(r);
+        let byte : u8 = value::peek(r);
+        if byte == '"' as u8 or byte == '\'' as u8 {
+            match parse_value(r, error) ?? return none {
+                Value::Text(text) => parts.push(text),
+                _ => {}
+            }
+        } else {
+            let start : usize = r.position;
+            while value::is_name_byte(value::peek(r)) {
+                value::advance(r);
+            }
+            if r.position == start {
+                error = f"{r.line}: expected a key, found {value::describe(r)}";
+                return none;
+            }
+            parts.push(r.text[start..r.position]);
+        }
+        value::skip_spaces(r);
+        if not value::accept(r, ".") {
+            break;
+        }
+    }
+    some(parts)
+}
+
+fn parse_value(mut r : Reader, mut error : str) -> Value? {
+    let byte : u8 = value::peek(r);
+    if value::accept(r, "\"\"\"") {
+        return parse_multiline_string(r, error);
+    }
+    if byte == '"' as u8 {
+        value::advance(r);
+        return parse_basic_string(r, error);
+    }
+    if byte == '\'' as u8 {
+        value::advance(r);
+        let start : usize = r.position;
+        while not value::at_end(r) and value::peek(r) != '\'' as u8 and value::peek(r) != '\n' as u8 {
+            value::advance(r);
+        }
+        if not value::accept(r, "'") {
+            error = f"{r.line}: this string is never closed";
+            return none;
+        }
+        return some(Value::Text(r.text[start..r.position - 1]));
+    }
+    if byte == '[' as u8 {
+        value::advance(r);
+        return parse_list(r, error);
+    }
+    if byte == '{' as u8 {
+        value::advance(r);
+        return parse_inline_table(r, error);
+    }
+    if value::accept(r, "true") {
+        return some(Value::Boolean(true));
+    }
+    if value::accept(r, "false") {
+        return some(Value::Boolean(false));
+    }
+    parse_number(r, error)
+}
+
+fn parse_basic_string(mut r : Reader, mut error : str) -> Value? {
+    let mut text : str = "";
+    while true {
+        if value::at_end(r) or value::peek(r) == '\n' as u8 {
+            error = f"{r.line}: this string is never closed";
+            return none;
+        }
+        let byte : u8 = value::advance(r);
+        if byte == '"' as u8 {
+            break;
+        }
+        if byte == '\\' as u8 {
+            text = f"{text}{escape(r, error) ?? return none}";
+            continue;
+        }
+        text = f"{text}{r.text[r.position - 1..r.position]}";
+    }
+    some(Value::Text(text))
+}
+
+// `"""..."""` — napis w kilku liniach (pierwszy koniec linii pomijamy).
+fn parse_multiline_string(mut r : Reader, mut error : str) -> Value? {
+    if value::peek(r) == '\n' as u8 {
+        value::advance(r);
+    }
+    let mut text : str = "";
+    while true {
+        if value::at_end(r) {
+            error = f"{r.line}: this string is never closed";
+            return none;
+        }
+        if value::accept(r, "\"\"\"") {
+            break;
+        }
+        let byte : u8 = value::advance(r);
+        if byte == '\\' as u8 {
+            text = f"{text}{escape(r, error) ?? return none}";
+            continue;
+        }
+        text = f"{text}{r.text[r.position - 1..r.position]}";
+    }
+    some(Value::Text(text))
+}
+
+// Sekwencja po `\`.
+fn escape(mut r : Reader, mut error : str) -> str? {
+    let byte : u8 = value::advance(r);
+    if byte == 'n' as u8 {
+        return some("\n");
+    }
+    if byte == 't' as u8 {
+        return some("\t");
+    }
+    if byte == 'r' as u8 {
+        return some("\r");
+    }
+    if byte == '"' as u8 {
+        return some("\"");
+    }
+    if byte == '\\' as u8 {
+        return some("\\");
+    }
+    if byte == 'u' as u8 or byte == 'U' as u8 {
+        let length : usize = if byte == 'u' as u8 { 4 } else { 8 };
+        if r.position + length > r.text.len() {
+            error = f"{r.line}: `\\{byte as char}` needs {length} hex digits";
+            return none;
+        }
+        let digits : str = r.text[r.position..r.position + length];
+        let code : i64 = value::parse_integer(f"0x{digits}") ?? {
+            error = f"{r.line}: `\\{byte as char}{digits}` is not a valid escape";
+            return none;
+        };
+        for _ in 0..length {
+            value::advance(r);
+        }
+        return some(value::code_point_text(code as u32));
+    }
+    error = f"{r.line}: unknown escape `\\{byte as char}`";
+    none
+}
+
+fn parse_list(mut r : Reader, mut error : str) -> Value? {
+    let mut items : [Value] = [];
+    while true {
+        skip_blank(r);
+        if value::accept(r, "]") {
+            break;
+        }
+        items.push(parse_value(r, error) ?? return none);
+        skip_blank(r);
+        if value::accept(r, ",") {
+            continue;
+        }
+        if value::accept(r, "]") {
+            break;
+        }
+        error = f"{r.line}: expected `,` or `]` in the list, found {value::describe(r)}";
+        return none;
+    }
+    some(Value::List(items))
+}
+
+// Białe znaki i komentarze w listach (mogą zajmować kilka linii).
+fn skip_blank(mut r : Reader) -> unit {
+    while true {
+        value::skip_whitespace(r);
+        if value::peek(r) != '#' as u8 {
+            break;
+        }
+        skip_comment(r);
+    }
+}
+
+fn parse_inline_table(mut r : Reader, mut error : str) -> Value? {
+    let mut entries : [Entry] = [];
+    value::skip_spaces(r);
+    if value::accept(r, "}") {
+        return some(Value::Table(entries));
+    }
+    while true {
+        let key : [str] = parse_key(r, error) ?? return none;
+        value::skip_spaces(r);
+        if not value::accept(r, "=") {
+            error = f"{r.line}: expected `=` after the key, found {value::describe(r)}";
+            return none;
+        }
+        value::skip_spaces(r);
+        let item : Value = parse_value(r, error) ?? return none;
+        if not insert(entries, key, item, true) {
+            error = f"{r.line}: `{join(key, ".")}` is defined twice";
+            return none;
+        }
+        value::skip_spaces(r);
+        if value::accept(r, ",") {
+            value::skip_spaces(r);
+            continue;
+        }
+        if value::accept(r, "}") {
+            break;
+        }
+        error = f"{r.line}: expected `,` or `\}` in the table, found {value::describe(r)}";
+        return none;
+    }
+    some(Value::Table(entries))
+}
+
+fn parse_number(mut r : Reader, mut error : str) -> Value? {
+    let start : usize = r.position;
+    while true {
+        let byte : u8 = value::peek(r);
+        let part_of_number : bool = value::is_name_byte(byte) or byte == '.' as u8 or byte == '+' as u8;
+        if not part_of_number {
+            break;
+        }
+        value::advance(r);
+    }
+    let text : str = r.text[start..r.position];
+    if text.len() == 0 {
+        error = f"{r.line}: expected a value, found {value::describe(r)}";
+        return none;
+    }
+    match value::parse_integer(text) {
+        some(number) => return some(Value::Integer(number)),
+        none => {}
+    }
+    if is_float(text) {
+        return some(Value::Float(number::parse_float(without_underscores(text))));
+    }
+    error = f"{r.line}: `{text}` is not a value (strings need quotes: \"{text}\")";
+    none
+}
+
+fn is_float(text : str) -> bool {
+    let mut digits : usize = 0;
+    for index in 0..text.len() {
+        let byte : u8 = text[index];
+        if value::is_digit(byte) {
+            digits += 1;
+        } elif not (byte == '.' as u8 or byte == 'e' as u8 or byte == 'E' as u8 or byte == '-' as u8
+            or byte == '+' as u8 or byte == '_' as u8) {
+            return false;
+        }
+    }
+    digits > 0
+}
+
+fn without_underscores(text : str) -> str {
+    let mut result : str = "";
+    for index in 0..text.len() {
+        if text[index] != '_' as u8 {
+            result = f"{result}{text[index..index + 1]}";
+        }
+    }
+    result
+}
+
+// Wstawia wartość pod ścieżką kluczy (tworząc brakujące tabele). `false` — klucz już był
+// (gdy `unique`); tabela istniejąca zostaje (np. `[a]` po `a.b = 1`).
+fn insert(mut entries : [Entry], keys : [str], item : Value, unique : bool) -> bool {
+    if keys.len() == 0 {
+        return true;
+    }
+    let key : str = keys[0];
+    let mut rest : [str] = [];
+    for index in 1..keys.len() {
+        rest.push(keys[index]);
+    }
+    for index in 0..entries.len() {
+        if entries[index].key != key {
+            continue;
+        }
+        if rest.len() == 0 {
+            let existing_table : bool = match entries[index].value {
+                Value::Table(_) => true,
+                _ => false,
+            };
+            // Nagłówek `[a]` dla istniejącej tabeli jest w porządku; każdy inny powtórzony klucz — nie.
+            return not unique and existing_table;
+        }
+        match entries[index].value {
+            Value::Table(_) => {}
+            _ => return false,
+        }
+        let mut inner : [Entry] = match entries[index].value {
+            Value::Table(children) => children.clone(),
+            _ => [],
+        };
+        let inserted : bool = insert(inner, rest, item, unique);
+        entries[index].value = Value::Table(inner);
+        return inserted;
+    }
+    if rest.len() == 0 {
+        entries.push(Entry { key, value: item.clone() });
+        return true;
+    }
+    let mut inner : [Entry] = [];
+    let inserted : bool = insert(inner, rest, item, unique);
+    entries.push(Entry { key, value: Value::Table(inner) });
+    inserted
+}
+
+fn join(parts : [str], separator : str) -> str {
+    let mut text : str = "";
+    for index in 0..parts.len() {
+        if index > 0 {
+            text = f"{text}{separator}";
+        }
+        text = f"{text}{parts[index]}";
+    }
+    text
+}

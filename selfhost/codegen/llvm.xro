@@ -36,6 +36,9 @@ public const REAL_UNE : i32 = 14;
 const PRIVATE_LINKAGE : i32 = 9;
 const INTERNAL_LINKAGE : i32 = 8;
 const LINK_ONCE_ODR_LINKAGE : i32 = 3;
+const WEAK_ANY_LINKAGE : i32 = 5;
+// LLVMInlineAsmDialect: LLVMInlineAsmDialectIntel
+const INTEL_DIALECT : i32 = 1;
 // LLVMUnnamedAddr: LLVMGlobalUnnamedAddr
 const GLOBAL_UNNAMED_ADDR : i32 = 2;
 // LLVMTypeKind: LLVMVoidTypeKind
@@ -379,4 +382,48 @@ public fn call_intrinsic(l : Llvm, name : str, overloaded_types : [usize], argum
     let function : usize = llvm_c::LLVMGetIntrinsicDeclaration(l.module, id, types, overloaded_types.len());
     let function_type : usize = llvm_c::LLVMIntrinsicGetType(l.context, id, types, overloaded_types.len());
     call(l, function_type, function, arguments)
+}
+
+// ---------- pamięć niskiego poziomu: wskaźniki, zmienne globalne, asembler ----------
+
+public fn pointer_to_int(l : Llvm, value : usize) -> usize = llvm_c::LLVMBuildPtrToInt(l.builder, value, int_type(l, 64), "");
+
+public fn int_to_pointer(l : Llvm, value : usize) -> usize = llvm_c::LLVMBuildIntToPtr(l.builder, value, pointer_type(l), "");
+
+// Odczyt i zapis `volatile` — kompilator ich nie usuwa ani nie łączy (rejestry urządzeń, MMIO).
+public fn volatile_load(l : Llvm, ty : usize, pointer : usize) -> usize {
+    let instruction : usize = load(l, ty, pointer);
+    llvm_c::LLVMSetVolatile(instruction, 1);
+    instruction
+}
+
+public fn volatile_store(l : Llvm, value : usize, pointer : usize) -> unit {
+    let instruction : usize = llvm_c::LLVMBuildStore(l.builder, value, pointer);
+    llvm_c::LLVMSetVolatile(instruction, 1);
+}
+
+// Zmienna globalna `name` typu `ty`: istniejąca w module albo nowa deklaracja (bez wartości).
+public fn global(l : Llvm, name : str, ty : usize) -> usize {
+    let existing : usize = llvm_c::LLVMGetNamedGlobal(l.module, name_text(name));
+    if existing != 0 {
+        return existing;
+    }
+    llvm_c::LLVMAddGlobal(l.module, ty, name_text(name))
+}
+
+// Nadaje zmiennej globalnej wartość początkową (czyli ją definiuje).
+public fn set_initializer(global_value : usize, value : usize) -> unit = llvm_c::LLVMSetInitializer(global_value, value);
+
+// Osobna kopia zmiennej dla każdego wątku.
+public fn set_thread_local(global_value : usize) -> unit = llvm_c::LLVMSetThreadLocal(global_value, 1);
+
+// Słaba definicja: użyta, chyba że program ma własną o tej samej nazwie.
+public fn set_weak(value : usize) -> unit = llvm_c::LLVMSetLinkage(value, WEAK_ANY_LINKAGE);
+
+// Wywołanie wstawki asemblera w składni Intel. `constraints` opisuje operandy jak w LLVM
+// (np. `=r,0,~{rax},~{memory}`), `returns` to typ wyniku (void albo struktura wyjść).
+public fn inline_asm(l : Llvm, returns : usize, parameters : [usize], code : str, constraints : str, arguments : [usize]) -> usize {
+    let asm_type : usize = function_type(returns, parameters, false);
+    let callee : usize = llvm_c::LLVMGetInlineAsm(asm_type, code, code.len(), constraints, constraints.len(), 1, 0, INTEL_DIALECT, 0);
+    call(l, asm_type, callee, arguments)
 }

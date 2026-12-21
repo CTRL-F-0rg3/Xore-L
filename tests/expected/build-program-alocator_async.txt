@@ -1,0 +1,11 @@
+$ xore build tests/programs/alocator_async.xore --out-dir OUT/program-alocator_async
+--- exit: 0
+--- stdout
+   Compiling alocator_async
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling alocator_async (x86_64-pc-linux-gnu)
+     Created OUT/program-alocator_async/alocator_async
+    Finished
+--- stderr

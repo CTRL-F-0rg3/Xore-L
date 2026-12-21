@@ -7,6 +7,8 @@ usage:
   xore build <main.xore>   build a program (see `xore build --help`)
   xore run <main.xore>     build and run a program
   xore check <files...>    check the syntax of .xro/.xore/.xrh files
+  xore init [dir]          create xore.toml and main.xore
+  xore target [triple]     create target.json, proc.xml and ins.xml for this machine
   xore explain <code>      explain an error code, e.g. `xore explain E0101`
   xore tokens <files...>   print the tokens of each file
   xore ast <files...>      print the syntax tree of each file

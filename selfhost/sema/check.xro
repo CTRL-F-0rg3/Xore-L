@@ -17,6 +17,7 @@ use crate::sema::analyzer::{Analyzer, ConstState};
 use crate::sema::control;
 use crate::sema::expressions;
 use crate::sema::hir;
+use crate::sema::lowlevel;
 use crate::sema::hir::{Block, BlockId, ExprId, ExprKind, FunctionId, Local, LocalId, ModuleId, Ownership, Stmt};
 use crate::sema::ownership;
 use crate::sema::types;
@@ -37,6 +38,15 @@ public struct Checker {
     scopes            : [Scope],
     // Ile pętli otacza bieżące miejsce (`break`/`continue` tylko wewnątrz pętli).
     public loop_depth : usize,
+    // Ile bloków `unsafe` otacza bieżące miejsce (funkcje alokatora zaczynają od 1).
+    public unsafe_depth : usize,
+    // Czy sprawdzamy funkcję alokatora (widzi jego stan: zmienne globalne).
+    public in_allocator : bool,
+    // Ile zmiennych istniało przed najbardziej wewnętrznym `region` (`none` poza regionem).
+    // Zmienne o mniejszym numerze są „spoza regionu”.
+    public region_start : usize?,
+    // Zmienne zmieniane wewnątrz regionów (z powtórzeniami; filtruje je `check_region`).
+    public region_mutations : [LocalId],
 }
 
 // Zmienne zadeklarowane w jednym bloku.
@@ -52,8 +62,12 @@ fn empty_scope() -> Scope = Scope { names: [], ids: [], locals: [] };
 
 public fn new_checker(a : Analyzer, module : ModuleId, function : FunctionId?) -> Checker {
     let mut self_type : TypeId? = none;
+    let mut in_allocator : bool = false;
     match function {
-        some(id) => { self_type = a.function_info[id].self_type; }
+        some(id) => {
+            self_type = a.function_info[id].self_type;
+            in_allocator = a.functions[id].in_allocator;
+        }
         none => {}
     }
     Checker {
@@ -64,6 +78,10 @@ public fn new_checker(a : Analyzer, module : ModuleId, function : FunctionId?) -
         locals: [],
         scopes: [empty_scope()],
         loop_depth: 0,
+        unsafe_depth: if in_allocator { 1 } else { 0 },
+        in_allocator,
+        region_start: none,
+        region_mutations: [],
     }
 }
 
@@ -422,6 +440,7 @@ fn check_statement(mut c : Checker, mut a : Analyzer, program : Loader, tree : A
             let at : Span = span(c, statement.start, statement.end);
             Stmt::Expr(control::check_assign(c, a, program, tree, target, op, value, at))
         }
+        ast::StmtKind::Free(name) => lowlevel::check_free(c, a, name),
         ast::StmtKind::Expr(expr) => {
             let checked : ExprId = expressions::check_expr(c, a, program, tree, expr, none);
             if types::is_fallible(a.types, type_of(a, checked)) {
@@ -494,6 +513,7 @@ fn statement_diverges(a : Analyzer, statement : Stmt) -> bool = match statement 
     Stmt::Expr(expr) => type_of(a, expr) == types::NEVER,
     Stmt::Let(_, value) => type_of(a, value) == types::NEVER,
     Stmt::LetElse(_, _, _) => false,
+    Stmt::Free(_, _) => false,
 };
 
 // ---------- zmienne i zakresy ----------

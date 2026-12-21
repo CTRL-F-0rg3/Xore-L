@@ -1,0 +1,200 @@
+// Czytanie JSON (`target.json`): obiekty, listy, napisy (z \n \t \" \\ \/ \uXXXX), liczby,
+// `true`, `false`, `null`. Wynik to `Value` (obiekt to `Value::Table`). Przy błędzie: `none`
+// i opis `<linia>: <co jest nie tak>` w `error`.
+
+use crate::config::value;
+use crate::config::value::{Entry, Reader, Value};
+use crate::text::number;
+
+public fn parse(text : str, mut error : str) -> Value? {
+    let mut r : Reader = value::reader(text);
+    value::skip_whitespace(r);
+    let result : Value = parse_value(r, error) ?? return none;
+    value::skip_whitespace(r);
+    if not value::at_end(r) {
+        error = f"{r.line}: unexpected {value::describe(r)} after the end of the document";
+        return none;
+    }
+    some(result)
+}
+
+fn parse_value(mut r : Reader, mut error : str) -> Value? {
+    let byte : u8 = value::peek(r);
+    if byte == '{' as u8 {
+        value::advance(r);
+        return parse_object(r, error);
+    }
+    if byte == '[' as u8 {
+        value::advance(r);
+        return parse_array(r, error);
+    }
+    if byte == '"' as u8 {
+        value::advance(r);
+        let text : str = parse_string(r, error) ?? return none;
+        return some(Value::Text(text));
+    }
+    if value::accept(r, "true") {
+        return some(Value::Boolean(true));
+    }
+    if value::accept(r, "false") {
+        return some(Value::Boolean(false));
+    }
+    if value::accept(r, "null") {
+        return some(Value::Null);
+    }
+    if byte == '-' as u8 or value::is_digit(byte) {
+        return parse_number(r, error);
+    }
+    error = f"{r.line}: expected a value, found {value::describe(r)}";
+    none
+}
+
+fn parse_object(mut r : Reader, mut error : str) -> Value? {
+    let mut entries : [Entry] = [];
+    value::skip_whitespace(r);
+    if value::accept(r, "}") {
+        return some(Value::Table(entries));
+    }
+    while true {
+        value::skip_whitespace(r);
+        if not value::accept(r, "\"") {
+            error = f"{r.line}: expected a key in quotes, found {value::describe(r)}";
+            return none;
+        }
+        let key : str = parse_string(r, error) ?? return none;
+        value::skip_whitespace(r);
+        if not value::accept(r, ":") {
+            error = f"{r.line}: expected `:` after the key `{key}`, found {value::describe(r)}";
+            return none;
+        }
+        value::skip_whitespace(r);
+        let item : Value = parse_value(r, error) ?? return none;
+        entries.push(Entry { key, value: item });
+        value::skip_whitespace(r);
+        if value::accept(r, ",") {
+            continue;
+        }
+        if value::accept(r, "}") {
+            break;
+        }
+        error = f"{r.line}: expected `,` or `\}`, found {value::describe(r)}";
+        return none;
+    }
+    some(Value::Table(entries))
+}
+
+fn parse_array(mut r : Reader, mut error : str) -> Value? {
+    let mut items : [Value] = [];
+    value::skip_whitespace(r);
+    if value::accept(r, "]") {
+        return some(Value::List(items));
+    }
+    while true {
+        value::skip_whitespace(r);
+        items.push(parse_value(r, error) ?? return none);
+        value::skip_whitespace(r);
+        if value::accept(r, ",") {
+            continue;
+        }
+        if value::accept(r, "]") {
+            break;
+        }
+        error = f"{r.line}: expected `,` or `]`, found {value::describe(r)}";
+        return none;
+    }
+    some(Value::List(items))
+}
+
+// Napis po otwierającym `"`.
+fn parse_string(mut r : Reader, mut error : str) -> str? {
+    let mut text : str = "";
+    while true {
+        if value::at_end(r) or value::peek(r) == '\n' as u8 {
+            error = f"{r.line}: this string is never closed";
+            return none;
+        }
+        let byte : u8 = value::advance(r);
+        if byte == '"' as u8 {
+            break;
+        }
+        if byte != '\\' as u8 {
+            text = f"{text}{r.text[r.position - 1..r.position]}";
+            continue;
+        }
+        let escaped : u8 = value::advance(r);
+        if escaped == 'n' as u8 {
+            text = f"{text}\n";
+        } elif escaped == 't' as u8 {
+            text = f"{text}\t";
+        } elif escaped == 'r' as u8 {
+            text = f"{text}\r";
+        } elif escaped == 'b' as u8 or escaped == 'f' as u8 {
+            // znaki sterujące — w konfiguracji bez znaczenia
+        } elif escaped == '"' as u8 or escaped == '\\' as u8 or escaped == '/' as u8 {
+            text = f"{text}{r.text[r.position - 1..r.position]}";
+        } elif escaped == 'u' as u8 and r.position + 4 <= r.text.len() {
+            let digits : str = r.text[r.position..r.position + 4];
+            let code : i64 = value::parse_integer(f"0x{digits}") ?? {
+                error = f"{r.line}: `\\u{digits}` is not a valid escape";
+                return none;
+            };
+            for _ in 0..4 {
+                value::advance(r);
+            }
+            text = f"{text}{value::code_point_text(code as u32)}";
+        } else {
+            error = f"{r.line}: unknown escape `\\{escaped as char}`";
+            return none;
+        }
+    }
+    some(text)
+}
+
+fn parse_number(mut r : Reader, mut error : str) -> Value? {
+    let start : usize = r.position;
+    let mut is_float : bool = false;
+    while true {
+        let byte : u8 = value::peek(r);
+        if value::is_digit(byte) or byte == '-' as u8 or byte == '+' as u8 {
+            value::advance(r);
+        } elif byte == '.' as u8 or byte == 'e' as u8 or byte == 'E' as u8 {
+            is_float = true;
+            value::advance(r);
+        } else {
+            break;
+        }
+    }
+    let text : str = r.text[start..r.position];
+    if is_float {
+        return some(Value::Float(number::parse_float(text)));
+    }
+    match value::parse_integer(text) {
+        some(number) => some(Value::Integer(number)),
+        none => {
+            error = f"{r.line}: `{text}` is not a number";
+            none
+        }
+    }
+}
+
+// ---------- zapis ----------
+
+// Napis JSON w cudzysłowach (z ucieczkami).
+public fn quote(text : str) -> str {
+    let mut result : str = "\"";
+    for index in 0..text.len() {
+        let byte : u8 = text[index];
+        if byte == '"' as u8 {
+            result = f"{result}\\\"";
+        } elif byte == '\\' as u8 {
+            result = f"{result}\\\\";
+        } elif byte == '\n' as u8 {
+            result = f"{result}\\n";
+        } elif byte == '\t' as u8 {
+            result = f"{result}\\t";
+        } else {
+            result = f"{result}{text[index..index + 1]}";
+        }
+    }
+    f"{result}\""
+}

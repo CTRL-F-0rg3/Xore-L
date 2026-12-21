@@ -1,0 +1,56 @@
+// Test: wskaźniki w `unsafe`, `free`, regiony z kopią na zewnątrz, wstawka `fasm`.
+
+fn sum_region(n : i32) -> [i32] {
+    let mut kept : [i32] = [];
+    region scratch {
+        let mut temp : [i32] = [];
+        for i in 0..n {
+            temp.push(i * i);
+        }
+        for v in temp {
+            if v % 2 == 0 {
+                kept.push(v);
+            }
+        }
+    }
+    kept
+}
+
+fn built() -> [i32] = region r {
+    let mut list : [i32] = [];
+    list.push(7);
+    list.push(8);
+    list
+};
+
+fn add_asm(a : i64, b : i64) -> i64 {
+    let mut result : i64 = a;
+    fasm {
+        add {result}, {b}
+    }
+    result
+}
+
+extern fn malloc(size : usize) -> usize;
+extern fn free(address : usize) -> unit;
+
+fn main() -> unit {
+    unsafe {
+        // Pamięć z C: zapis przez indeks i `write`, odczyt przez `read` i indeks.
+        let address : usize = malloc(16);
+        let p : *i32 = address as *i32;
+        p.write(11);
+        p[1] = 21;
+        p[2] = p[0] + p[1];
+        let third : *i32 = (p as usize + 8) as *i32;
+        print(f"{p.read()} {p[1]} {third.read()} {p == p}");
+        free(address);
+    }
+    let kept : [i32] = sum_region(10);
+    print(f"{kept.len()} {kept[1]} {kept[4]}");
+    let b : [i32] = built();
+    print(f"{b[0]} {b[1]}");
+    let mut big : [i32] = [1, 2, 3];
+    free big;
+    print(f"{add_asm(40, 2)}");
+}

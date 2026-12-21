@@ -1,0 +1,26 @@
+$ xore explain E0416
+--- exit: 0
+--- stdout
+E0416: operation needs `unsafe`
+
+A raw pointer is used outside an `unsafe` block.
+
+Erroneous code
+    let p : *u8 = 0xB8000 as usize as *u8;
+    p.write(65);
+
+Why this happens
+    Reading and writing through `*T`, indexing a pointer and inline assembly
+    can touch any memory, so the compiler cannot check them. They are
+    allowed only inside `unsafe { ... }` (and everywhere inside `alocator {
+    }`), which marks the places a human has to check.
+
+How to fix
+    let p : *u8 = 0xB8000 as usize as *u8;
+    unsafe {
+        p.write(65);
+    }
+
+See also
+    E0420 (invalid `fasm` block)
+--- stderr

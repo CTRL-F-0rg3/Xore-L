@@ -12,7 +12,9 @@ use crate::sema::analyzer::{Analyzer, Binding};
 use crate::sema::calls;
 use crate::sema::check;
 use crate::sema::check::{Checker, add, error_at, error_expr, expr_span, span_of, type_of};
+use crate::sema::allocator;
 use crate::sema::control;
+use crate::sema::lowlevel;
 use crate::sema::hir::{BlockId, ExprId, ExprKind, LocalId};
 use crate::sema::types;
 use crate::sema::types::{TypeKind, TypeId};
@@ -86,7 +88,10 @@ public fn check_expr(mut c : Checker, mut a : Analyzer, program : Loader, tree :
         ast::ExprKind::Tuple(_) => unsupported_expr(a, at, "tuples"),
         ast::ExprKind::Map(_) => unsupported_expr(a, at, "maps"),
         ast::ExprKind::Closure(_, _, _) => unsupported_expr(a, at, "closures"),
-        ast::ExprKind::Await(_) => unsupported_expr(a, at, "`await`"),
+        ast::ExprKind::Await(inner) => lowlevel::check_await(c, a, program, tree, inner, at),
+        ast::ExprKind::Unsafe(block) => lowlevel::check_unsafe(c, a, program, tree, block, expected, at),
+        ast::ExprKind::Region(_, block) => lowlevel::check_region(c, a, program, tree, block, expected, at),
+        ast::ExprKind::Asm(text, start) => lowlevel::check_asm(c, a, text, start, at),
     }
 }
 
@@ -161,6 +166,16 @@ public fn check_path(mut c : Checker, mut a : Analyzer, program : Loader, tree :
                     return add(a, ExprKind::Local(local), ty, at);
                 }
                 none => {}
+            }
+            // Stan alokatora widzą tylko jego funkcje.
+            if c.in_allocator {
+                match allocator::global_named(a, name.name) {
+                    some(global) => {
+                        let ty : TypeId = a.globals[global].ty;
+                        return add(a, ExprKind::Global(global), ty, at);
+                    }
+                    none => {}
+                }
             }
             let in_module : bool = match analyzer::lookup_in_module(a, c.module, name.name) {
                 some(_) => true,
@@ -621,6 +636,7 @@ fn check_cast(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, v
     // Liczba → znak: `u8` zawsze, `u32` jako kod Unicode (np. przy dekodowaniu UTF-8).
     let byte_or_code : bool = from == types::U8 or from == types::U32;
     let allowed : bool = from == target
+        or lowlevel::is_pointer_cast(a, from, target)
         or from == types::ERROR
         or target == types::ERROR
         or (types::is_numeric(a.types, from) and types::is_numeric(a.types, target))
@@ -633,6 +649,12 @@ fn check_cast(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, v
         let mut error : Diagnostic = error_at("E0304", at).label(f"cannot convert `{from_name}` to `{to_name}` with `as`");
         if target == types::CHAR and types::is_int(a.types, from) {
             error = error.help("only `u8` and `u32` convert to `char`: `value as u32 as char`");
+        }
+        if lowlevel::is_pointer(a, target) and types::is_int(a.types, from) {
+            error = error.help("addresses are `usize`: `value as usize as *T`");
+        }
+        if lowlevel::is_pointer(a, from) and types::is_int(a.types, target) {
+            error = error.help("a pointer converts to `usize`: `pointer as usize`");
         }
         analyzer::report(a, error);
         return error_expr(a, at);

@@ -1,0 +1,10 @@
+$ xore ast tests/errors/alocator_bad.xore
+--- exit: 0
+--- stdout
+(alocator
+    (let mut next : usize 0);
+    (let mut names : [str] []);
+    (fn alloc (size : usize) -> usize = 0)
+)
+(fn main () -> unit { })
+--- stderr

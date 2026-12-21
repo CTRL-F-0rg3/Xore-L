@@ -1,0 +1,29 @@
+$ xore explain E0419
+--- exit: 0
+--- stdout
+E0419: invalid `async` function
+
+An `async fn` has a parameter that the new thread could not safely use.
+
+Erroneous code
+    async fn fill(mut items : [i32]) -> unit {
+        items.push(1);
+    }
+
+Why this happens
+    Calling an `async fn` starts a thread and returns at once, while the
+    caller keeps running. A `mut` parameter would let both threads change
+    the same variable, and a borrowed list could be freed by the caller
+    while the thread still reads it. Lists must be given to the task with
+    `own`.
+
+How to fix
+    async fn fill(own items : [i32]) -> [i32] {
+        let mut result : [i32] = items;
+        result.push(1);
+        result
+    }
+
+See also
+    E0408 (invalid `main` signature)
+--- stderr

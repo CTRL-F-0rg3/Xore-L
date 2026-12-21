@@ -1,0 +1,6 @@
+$ xore ast tests/errors/async_mut.xore
+--- exit: 0
+--- stdout
+(fn async bump (mut n : i32) -> unit { (+= n 1); })
+(fn async main () -> unit { })
+--- stderr

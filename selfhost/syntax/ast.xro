@@ -92,6 +92,20 @@ public enum ItemKind {
     Const(Const),
     // Instrukcja poza funkcją (np. `let` na poziomie pliku).
     Statement(Stmt),
+    // `alocator { stan i funkcje }` — własny alokator programu (`let mut` i `fn alloc`/`fn free`).
+    Allocator([Item]),
+    // `fasm { ... }` poza funkcją — kod dla prawdziwego FASM: tekst i miejsce jego początku w pliku.
+    Asm(str, usize),
+    // `!makro nazwa(a, b) { ... }`
+    Macro(Macro),
+}
+
+// Makro: parametry bez typów, ciało wstawiane w miejsce wywołania.
+// Ciało to blok (`{ ... }`) albo wyrażenie (`= wyrażenie;`).
+public struct Macro {
+    public name       : Ident,
+    public parameters : [Ident],
+    public body       : ExprId,
 }
 
 // `use crate::models::User;` (`library == false`) albo `use import json;` (`library == true`)
@@ -318,6 +332,10 @@ public enum TypeKind {
     Function([TypeId], TypeId),
     // `T?`
     Optional(TypeId),
+    // `*T` — surowy wskaźnik (odczyt i zapis tylko w `unsafe`)
+    Pointer(TypeId),
+    // `async T` albo `async T ! E` — zadanie działające w osobnym wątku; `await` daje jego wynik
+    Async(TypeId, TypeId?),
 }
 
 // ---------- wzorce ----------
@@ -379,6 +397,8 @@ public enum StmtKind {
     Assign(ExprId, AssignOp, ExprId),
     // Wyrażenie użyte jako instrukcja, np. `print(x);` albo `if ... { }`.
     Expr(ExprId),
+    // `free x;` — zwalnia wartość zmiennej od razu
+    Free(Ident),
 }
 
 // `let [mut] wzorzec [: Typ] = wartość;`
@@ -483,6 +503,14 @@ public enum ExprKind {
     Fail(ExprId),
     Break,
     Continue,
+
+    // ----- pamięć i sprzęt -----
+    // `unsafe { ... }` — bez sprawdzania własności, z dostępem do wskaźników `*T`
+    Unsafe(BlockId),
+    // `region nazwa { ... }` — pamięć przydzielona w środku jest zwalniana naraz na końcu
+    Region(Ident, BlockId),
+    // `fasm { ... }` w funkcji: tekst asemblera i miejsce jego początku w pliku
+    Asm(str, usize),
 }
 
 public struct MethodCall {

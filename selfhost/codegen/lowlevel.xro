@@ -1,0 +1,581 @@
+// Kod dla mechanizmów niskiego poziomu: własna sterta (`alocator { }`), regiony (`region r { }`),
+// wskaźniki `*T`, stan alokatora, wstawki `fasm { }` i zadania `async`.
+//
+// ---------- sterta ----------
+//
+// Gdy program ma `alocator { }` albo używa regionów, pamięć list nie pochodzi wprost z `malloc`,
+// tylko z funkcji w IR (każdy moduł ma swoją kopię `linkonce_odr`, zostaje jedna):
+//
+//     ptr  xore.heap.alloc(i64 rozmiar)          — z areny bieżącego regionu albo z `xore.heap.raw`
+//     ptr  xore.heap.raw(i64 rozmiar)            — zawsze ze sterty (napisy, kopie z regionu)
+//     void xore.heap.free(ptr p)                 — zwalnia; dla pamięci z areny nic nie robi
+//     ptr  xore.heap.realloc(ptr p, i64 rozmiar) — nowa pamięć + kopia + zwolnienie starej
+//
+// Każdy blok ma 16-bajtowy nagłówek tuż przed danymi: `[i64 rozmiar][i64 rodzaj]`, rodzaj 0 —
+// sterta, 1 — arena regionu. Dzięki temu `free` wie, ile oddać alokatorowi użytkownika
+// (`fn free(adres, rozmiar)`) i czy w ogóle coś zwalniać.
+//
+// ---------- regiony ----------
+//
+// Region to ramka na stosie `{ ptr poprzednia, ptr kawałki, ptr kursor, ptr koniec }`.
+// `xore.region.top` (osobny dla każdego wątku) wskazuje bieżącą ramkę. Arena bierze pamięć
+// kawałkami (co najmniej 64 KB), połączonymi listą przez pierwsze 8 bajtów kawałka.
+//
+// Wyjście z regionu (koniec bloku, `return`, `fail`, `?`, `break`, `continue`):
+// 1. `top` wraca do poprzedniej ramki — od teraz pamięć znów pochodzi spoza areny,
+// 2. wynik regionu (albo funkcji) z listami jest kopiowany poza arenę,
+// 3. zmienne spoza regionu zmieniane w środku dostają kopię swojej wartości,
+// 4. (zwykłe zwalnianie zmiennych bloku)
+// 5. kawałki areny wracają do alokatora (`xore.region.release`).
+
+use crate::codegen::expressions;
+use crate::codegen::gen;
+use crate::codegen::gen::{Gen, Region};
+use crate::codegen::glue;
+use crate::codegen::llvm;
+use crate::codegen::types;
+use crate::sema::analyzer::Analyzer;
+use crate::sema::hir::{AsmCode, BlockId, ExprId, ExprKind, FunctionId, GlobalId, LocalId};
+use crate::sema::types as sema_types;
+use crate::sema::types::{TypeKind, TypeId};
+
+// Rozmiar nagłówka bloku i najmniejszy kawałek areny.
+const HEADER_SIZE : i64 = 16;
+const CHUNK_SIZE : i64 = 65536;
+// Pola ramki regionu.
+const FRAME_PREVIOUS : u32 = 0;
+const FRAME_CHUNKS : u32 = 1;
+const FRAME_CURSOR : u32 = 2;
+const FRAME_END : u32 = 3;
+// Pola bloku zadania `{ i64 wątek, R wynik, argumenty... }`.
+const TASK_THREAD : u32 = 0;
+const TASK_RESULT : u32 = 1;
+const TASK_ARGUMENTS : u32 = 2;
+
+// Wywołanie funkcji sterty (`xore.heap.alloc` itd.), zdefiniowanej przy pierwszym użyciu.
+public fn heap_call(g : Gen, name : str, arguments : [usize]) -> usize {
+    let function : usize = runtime_function(g, name);
+    llvm::call(g.l, runtime_type(g, name), function, arguments)
+}
+
+fn runtime_type(g : Gen, name : str) -> usize {
+    let pointer : usize = llvm::pointer_type(g.l);
+    let i64_type : usize = llvm::int_type(g.l, 64);
+    let void : usize = llvm::void_type(g.l);
+    if name == "xore.heap.free" or name == "xore.region.release" {
+        return llvm::function_type(void, [pointer], false);
+    }
+    if name == "xore.heap.realloc" or name == "xore.region.alloc" {
+        return llvm::function_type(pointer, [pointer, i64_type], false);
+    }
+    llvm::function_type(pointer, [i64_type], false) // xore.heap.alloc, xore.heap.raw
+}
+
+fn runtime_function(g : Gen, name : str) -> usize {
+    match llvm::get_function(g.l, name) {
+        some(existing) => return existing,
+        none => {}
+    }
+    let function : usize = llvm::add_function(g.l, name, runtime_type(g, name));
+    llvm::set_link_once(function);
+
+    // Ciało powstaje od razu; potem wracamy tam, gdzie byliśmy.
+    let resume : usize = llvm::current_block(g.l);
+    llvm::position_at_end(g.l, llvm::append_block(g.l, function, "entry"));
+    if name == "xore.heap.alloc" {
+        build_heap_alloc(g, function);
+    } elif name == "xore.heap.raw" {
+        build_heap_raw(g, function);
+    } elif name == "xore.heap.free" {
+        build_heap_free(g, function);
+    } elif name == "xore.heap.realloc" {
+        build_heap_realloc(g, function);
+    } elif name == "xore.region.alloc" {
+        build_region_alloc(g, function);
+    } else {
+        build_region_release(g, function);
+    }
+    llvm::position_at_end(g.l, resume);
+    function
+}
+
+fn build_heap_alloc(g : Gen, function : usize) -> unit {
+    let size : usize = llvm::parameter(function, 0);
+    if g.uses_regions {
+        let top : usize = llvm::load(g.l, llvm::pointer_type(g.l), region_top(g));
+        let in_region : usize = llvm::int_compare(g.l, llvm::INT_NE, top, null(g));
+        let arena_block : usize = llvm::append_block(g.l, function, "arena");
+        let heap_block : usize = llvm::append_block(g.l, function, "heap");
+        llvm::conditional_branch(g.l, in_region, arena_block, heap_block);
+        llvm::position_at_end(g.l, arena_block);
+        llvm::ret(g.l, heap_call(g, "xore.region.alloc", [top, size]));
+        llvm::position_at_end(g.l, heap_block);
+    }
+    llvm::ret(g.l, heap_call(g, "xore.heap.raw", [size]));
+}
+
+fn build_heap_raw(g : Gen, function : usize) -> unit {
+    let size : usize = llvm::parameter(function, 0);
+    let total : usize = llvm::add(g.l, size, llvm::const_i64(g.l, HEADER_SIZE));
+    let block : usize = raw_alloc(g, function, total);
+    llvm::store(g.l, size, block);
+    llvm::store(g.l, llvm::const_i64(g.l, 0), llvm::byte_offset(g.l, block, llvm::const_i64(g.l, 8)));
+    llvm::ret(g.l, llvm::byte_offset(g.l, block, llvm::const_i64(g.l, HEADER_SIZE)));
+}
+
+fn build_heap_free(g : Gen, function : usize) -> unit {
+    let pointer : usize = llvm::parameter(function, 0);
+    let check_block : usize = llvm::append_block(g.l, function, "check");
+    let free_block : usize = llvm::append_block(g.l, function, "free");
+    let done_block : usize = llvm::append_block(g.l, function, "done");
+    let is_null : usize = llvm::int_compare(g.l, llvm::INT_EQ, pointer, null(g));
+    llvm::conditional_branch(g.l, is_null, done_block, check_block);
+
+    llvm::position_at_end(g.l, check_block);
+    let i64_type : usize = llvm::int_type(g.l, 64);
+    let header : usize = llvm::byte_offset(g.l, pointer, llvm::const_i64(g.l, 0 - HEADER_SIZE));
+    let kind : usize = llvm::load(g.l, i64_type, llvm::byte_offset(g.l, header, llvm::const_i64(g.l, 8)));
+    let in_arena : usize = llvm::int_compare(g.l, llvm::INT_NE, kind, llvm::const_i64(g.l, 0));
+    llvm::conditional_branch(g.l, in_arena, done_block, free_block);
+
+    llvm::position_at_end(g.l, free_block);
+    let size : usize = llvm::load(g.l, i64_type, header);
+    raw_free(g, header, llvm::add(g.l, size, llvm::const_i64(g.l, HEADER_SIZE)));
+    llvm::branch(g.l, done_block);
+
+    llvm::position_at_end(g.l, done_block);
+    llvm::ret_void(g.l);
+}
+
+fn build_heap_realloc(g : Gen, function : usize) -> unit {
+    let pointer : usize = llvm::parameter(function, 0);
+    let size : usize = llvm::parameter(function, 1);
+    let fresh : usize = heap_call(g, "xore.heap.alloc", [size]);
+    let copy_block : usize = llvm::append_block(g.l, function, "copy");
+    let done_block : usize = llvm::append_block(g.l, function, "done");
+    let is_null : usize = llvm::int_compare(g.l, llvm::INT_EQ, pointer, null(g));
+    llvm::conditional_branch(g.l, is_null, done_block, copy_block);
+
+    llvm::position_at_end(g.l, copy_block);
+    let header : usize = llvm::byte_offset(g.l, pointer, llvm::const_i64(g.l, 0 - HEADER_SIZE));
+    let old_size : usize = llvm::load(g.l, llvm::int_type(g.l, 64), header);
+    let smaller : usize = llvm::int_compare(g.l, llvm::INT_ULT, old_size, size);
+    llvm::copy_memory(g.l, fresh, pointer, llvm::select(g.l, smaller, old_size, size));
+    heap_call(g, "xore.heap.free", [pointer]);
+    llvm::branch(g.l, done_block);
+
+    llvm::position_at_end(g.l, done_block);
+    llvm::ret(g.l, fresh);
+}
+
+fn build_region_alloc(g : Gen, function : usize) -> unit {
+    let frame : usize = llvm::parameter(function, 0);
+    let size : usize = llvm::parameter(function, 1);
+    let frame_type : usize = region_frame_type(g);
+    let pointer : usize = llvm::pointer_type(g.l);
+
+    // Miejsce: rozmiar zaokrąglony do 16 bajtów + nagłówek.
+    let rounded : usize = llvm::and_bits(g.l, llvm::add(g.l, size, llvm::const_i64(g.l, 15)), llvm::const_i64(g.l, -16));
+    let need : usize = llvm::add(g.l, rounded, llvm::const_i64(g.l, HEADER_SIZE));
+    let cursor_field : usize = llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_CURSOR);
+    let end_field : usize = llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_END);
+    let cursor : usize = llvm::pointer_to_int(g.l, llvm::load(g.l, pointer, cursor_field));
+    let end : usize = llvm::pointer_to_int(g.l, llvm::load(g.l, pointer, end_field));
+    // Pusta ramka ma kursor i koniec równe 0, więc też trafia do `grow`.
+    let fits : usize = llvm::int_compare(g.l, llvm::INT_ULE, llvm::add(g.l, cursor, need), end);
+    let grow_block : usize = llvm::append_block(g.l, function, "grow");
+    let take_block : usize = llvm::append_block(g.l, function, "take");
+    llvm::conditional_branch(g.l, fits, take_block, grow_block);
+
+    // Nowy kawałek: `[ptr następny][i64 rozmiar] dane...`
+    llvm::position_at_end(g.l, grow_block);
+    let wanted : usize = llvm::add(g.l, need, llvm::const_i64(g.l, HEADER_SIZE));
+    let small : usize = llvm::int_compare(g.l, llvm::INT_ULT, wanted, llvm::const_i64(g.l, CHUNK_SIZE));
+    let chunk_size : usize = llvm::select(g.l, small, llvm::const_i64(g.l, CHUNK_SIZE), wanted);
+    let chunk : usize = raw_alloc(g, function, chunk_size);
+    let chunks_field : usize = llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_CHUNKS);
+    llvm::store(g.l, llvm::load(g.l, pointer, chunks_field), chunk);
+    llvm::store(g.l, chunk_size, llvm::byte_offset(g.l, chunk, llvm::const_i64(g.l, 8)));
+    llvm::store(g.l, chunk, chunks_field);
+    llvm::store(g.l, llvm::byte_offset(g.l, chunk, llvm::const_i64(g.l, HEADER_SIZE)), cursor_field);
+    llvm::store(g.l, llvm::byte_offset(g.l, chunk, chunk_size), end_field);
+    llvm::branch(g.l, take_block);
+
+    llvm::position_at_end(g.l, take_block);
+    let block : usize = llvm::load(g.l, pointer, cursor_field);
+    llvm::store(g.l, size, block);
+    llvm::store(g.l, llvm::const_i64(g.l, 1), llvm::byte_offset(g.l, block, llvm::const_i64(g.l, 8)));
+    llvm::store(g.l, llvm::byte_offset(g.l, block, need), cursor_field);
+    llvm::ret(g.l, llvm::byte_offset(g.l, block, llvm::const_i64(g.l, HEADER_SIZE)));
+}
+
+fn build_region_release(g : Gen, function : usize) -> unit {
+    let frame : usize = llvm::parameter(function, 0);
+    let pointer : usize = llvm::pointer_type(g.l);
+    let entry_block : usize = llvm::current_block(g.l);
+    let first : usize = llvm::load(g.l, pointer, llvm::struct_field_pointer(g.l, region_frame_type(g), frame, FRAME_CHUNKS));
+    let check_block : usize = llvm::append_block(g.l, function, "check");
+    let body_block : usize = llvm::append_block(g.l, function, "body");
+    let done_block : usize = llvm::append_block(g.l, function, "done");
+    llvm::branch(g.l, check_block);
+
+    llvm::position_at_end(g.l, check_block);
+    let chunk : usize = llvm::phi(g.l, pointer, [first], [entry_block]);
+    let finished : usize = llvm::int_compare(g.l, llvm::INT_EQ, chunk, null(g));
+    llvm::conditional_branch(g.l, finished, done_block, body_block);
+
+    llvm::position_at_end(g.l, body_block);
+    let next : usize = llvm::load(g.l, pointer, chunk);
+    let size : usize = llvm::load(g.l, llvm::int_type(g.l, 64), llvm::byte_offset(g.l, chunk, llvm::const_i64(g.l, 8)));
+    raw_free(g, chunk, size);
+    llvm::add_incoming(chunk, [next], [llvm::current_block(g.l)]);
+    llvm::branch(g.l, check_block);
+
+    llvm::position_at_end(g.l, done_block);
+    llvm::ret_void(g.l);
+}
+
+// Pamięć prosto od alokatora: `alloc(rozmiar, 16)` z `alocator { }` albo `malloc`.
+// Brak pamięci zatrzymuje program.
+fn raw_alloc(g : Gen, function : usize, size : usize) -> usize {
+    let mut block : usize = 0;
+    if g.user_allocator {
+        let i64_type : usize = llvm::int_type(g.l, 64);
+        let alloc_type : usize = llvm::function_type(i64_type, [i64_type, i64_type], false);
+        let alloc : usize = glue::c_function(g, "xore.alocator.alloc", alloc_type);
+        let address : usize = llvm::call(g.l, alloc_type, alloc, [size, llvm::const_i64(g.l, HEADER_SIZE)]);
+        block = llvm::int_to_pointer(g.l, address);
+    } else {
+        block = glue::c_malloc(g, size);
+    }
+    let failed_block : usize = llvm::append_block(g.l, function, "out_of_memory");
+    let ok_block : usize = llvm::append_block(g.l, function, "allocated");
+    let is_null : usize = llvm::int_compare(g.l, llvm::INT_EQ, block, null(g));
+    llvm::conditional_branch(g.l, is_null, failed_block, ok_block);
+    llvm::position_at_end(g.l, failed_block);
+    llvm::call_intrinsic(g.l, "llvm.trap", [], []);
+    llvm::unreachable(g.l);
+    llvm::position_at_end(g.l, ok_block);
+    block
+}
+
+// Oddaje pamięć: `free(adres, rozmiar)` z `alocator { }` albo `free`.
+fn raw_free(g : Gen, block : usize, size : usize) -> unit {
+    if g.user_allocator {
+        let i64_type : usize = llvm::int_type(g.l, 64);
+        let free_type : usize = llvm::function_type(llvm::void_type(g.l), [i64_type, i64_type], false);
+        let free : usize = glue::c_function(g, "xore.alocator.free", free_type);
+        llvm::call(g.l, free_type, free, [llvm::pointer_to_int(g.l, block), size]);
+        return;
+    }
+    glue::c_free(g, block);
+}
+
+fn null(g : Gen) -> usize = llvm::const_zero(llvm::pointer_type(g.l));
+
+// ---------- regiony ----------
+
+fn region_frame_type(g : Gen) -> usize {
+    let pointer : usize = llvm::pointer_type(g.l);
+    llvm::struct_type(g.l, [pointer, pointer, pointer, pointer])
+}
+
+// `xore.region.top` — bieżąca ramka regionu (`null` poza regionami), osobna dla każdego wątku.
+fn region_top(g : Gen) -> usize {
+    let pointer : usize = llvm::pointer_type(g.l);
+    let top : usize = llvm::global(g.l, "xore.region.top", pointer);
+    llvm::set_initializer(top, llvm::const_zero(pointer));
+    llvm::set_link_once(top);
+    if g.hosted {
+        llvm::set_thread_local(top);
+    }
+    top
+}
+
+// `region nazwa { ... }`
+public fn region(mut g : Gen, a : Analyzer, block : BlockId, copy_back : [LocalId], t : TypeId) -> usize? {
+    let frame_type : usize = region_frame_type(g);
+    let pointer : usize = llvm::pointer_type(g.l);
+    let frame : usize = gen::temporary(g, frame_type, "region");
+    let top : usize = region_top(g);
+    llvm::store(g.l, llvm::load(g.l, pointer, top), llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_PREVIOUS));
+    llvm::store(g.l, null(g), llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_CHUNKS));
+    llvm::store(g.l, null(g), llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_CURSOR));
+    llvm::store(g.l, null(g), llvm::struct_field_pointer(g.l, frame_type, frame, FRAME_END));
+    llvm::store(g.l, frame, top);
+
+    let depth : usize = g.regions.len();
+    g.regions.push(Region { frame, copy_back: copy_back.clone() });
+    let value : usize? = gen::block(g, a, block);
+    let result : usize? = match value {
+        some(inner) => {
+            let copied : usize = leave_regions(g, a, depth, inner, t);
+            release_regions(g, depth);
+            some(copied)
+        }
+        // Wszystkie drogi wyszły z regionu same (`return`, `break`...) i już go zamknęły.
+        none => none,
+    };
+    g.regions.pop();
+    result
+}
+
+// Kroki 1–3 wyjścia z regionów od `depth` w górę: `top` wraca sprzed nich, `value` (typu `t`)
+// i zmienne zmieniane w środku dostają kopie spoza aren. Bez otwartych regionów — nic.
+public fn leave_regions(mut g : Gen, a : Analyzer, depth : usize, value : usize, t : TypeId) -> usize {
+    if depth >= g.regions.len() {
+        return value;
+    }
+    let frame_type : usize = region_frame_type(g);
+    let pointer : usize = llvm::pointer_type(g.l);
+    let outermost : usize = g.regions[depth].frame;
+    let previous : usize = llvm::load(g.l, pointer, llvm::struct_field_pointer(g.l, frame_type, outermost, FRAME_PREVIOUS));
+    llvm::store(g.l, previous, region_top(g));
+
+    let mut result : usize = value;
+    if types::is_owned(g.types, t) {
+        let llvm_type : usize = gen::ty(g, a, t);
+        let original : usize = gen::temporary(g, llvm_type, "region.value");
+        llvm::store(g.l, value, original);
+        let copy : usize = gen::temporary(g, llvm_type, "region.copy");
+        glue::clone_value(g, a, t, copy, original);
+        // Oryginał mógł zawierać pamięć spoza areny (przeniesioną do regionu) — tę zwalniamy.
+        glue::drop_value(g, a, t, original);
+        result = llvm::load(g.l, llvm_type, copy);
+    }
+
+    let mut index : usize = g.regions.len();
+    while index > depth {
+        index -= 1;
+        let locals : [LocalId] = g.regions[index].copy_back.clone();
+        for local in locals {
+            copy_back(g, a, local);
+        }
+    }
+    result
+}
+
+// Zmienna spoza regionu, zmieniana w środku: kopia wartości poza arenę, stara wartość zwolniona.
+fn copy_back(mut g : Gen, a : Analyzer, local : LocalId) -> unit {
+    let t : TypeId = g.local_types[local];
+    let llvm_type : usize = gen::ty(g, a, t);
+    let place : usize = g.locals[local];
+    let mut end_block : usize? = none;
+    match gen::alive_flag(g, local) {
+        some(flag) => {
+            let alive : usize = llvm::load(g.l, llvm::bool_type(g.l), flag);
+            let copy_block : usize = gen::new_block(g, "region.keep");
+            let after_block : usize = gen::new_block(g, "region.kept");
+            llvm::conditional_branch(g.l, alive, copy_block, after_block);
+            llvm::position_at_end(g.l, copy_block);
+            end_block = some(after_block);
+        }
+        none => {}
+    }
+    let copy : usize = gen::temporary(g, llvm_type, "region.keep");
+    glue::clone_value(g, a, t, copy, place);
+    glue::drop_value(g, a, t, place);
+    llvm::copy_memory(g.l, place, copy, llvm::size_of(llvm_type));
+    match end_block {
+        some(after_block) => {
+            llvm::branch(g.l, after_block);
+            llvm::position_at_end(g.l, after_block);
+        }
+        none => {}
+    }
+}
+
+// Krok 5: kawałki aren regionów od `depth` w górę wracają do alokatora.
+public fn release_regions(g : Gen, depth : usize) -> unit {
+    let mut index : usize = g.regions.len();
+    while index > depth {
+        index -= 1;
+        heap_call(g, "xore.region.release", [g.regions[index].frame]);
+    }
+}
+
+// ---------- stan alokatora i wskaźniki ----------
+
+// Zmienna globalna (stan `alocator { }`): każdy moduł, który jej używa, ma tę samą definicję
+// `linkonce_odr`, więc po połączeniu zostaje jedna.
+public fn global_value(g : Gen, a : Analyzer, id : GlobalId) -> usize {
+    let llvm_type : usize = gen::ty(g, a, a.globals[id].ty);
+    let value : usize = llvm::global(g.l, a.globals[id].symbol, llvm_type);
+    let initial : usize = match a.hir.exprs[a.globals[id].value].kind {
+        ExprKind::Int(number) => llvm::const_int(llvm_type, number),
+        ExprKind::Bool(flag) => llvm::const_bool(g.l, flag),
+        ExprKind::Char(c) => llvm::const_int(llvm_type, c as u32 as u128),
+        ExprKind::Float(number) => llvm::const_float(llvm_type, number),
+        _ => llvm::const_zero(llvm_type),
+    };
+    llvm::set_initializer(value, initial);
+    llvm::set_link_once(value);
+    value
+}
+
+// Adres `p[i]` dla wskaźnika `p : *T`.
+public fn pointer_element(mut g : Gen, a : Analyzer, pointer : ExprId, index : ExprId) -> usize? {
+    let base : usize = expressions::expr(g, a, pointer) ?? return none;
+    let index_value : usize = expressions::expr(g, a, index) ?? return none;
+    let target : TypeId = sema_types::pointer_target(a.types, a.hir.exprs[pointer].ty) ?? return none;
+    let element_type : usize = gen::ty(g, a, target);
+    some(llvm::array_element_pointer_raw(g.l, element_type, base, expressions::index_to_i64(g, index_value)))
+}
+
+// ---------- fasm { } w funkcji ----------
+
+// Wstawka asemblera: wejścia to wartości zmiennych, wyjścia trafiają z powrotem do zmiennych `mut`.
+// `bool` (w LLVM `i1`) nie mieści się w rejestrze jako taki — przekazujemy go jako bajt.
+public fn inline_asm(mut g : Gen, a : Analyzer, code : AsmCode) -> usize? {
+    let mut arguments : [usize] = [];
+    let mut parameter_types : [usize] = [];
+    for input in code.inputs {
+        let mut value : usize = expressions::expr(g, a, input) ?? return none;
+        if a.hir.exprs[input].ty == sema_types::BOOL {
+            value = llvm::zero_extend(g.l, value, llvm::int_type(g.l, 8));
+        }
+        arguments.push(value);
+        parameter_types.push(llvm::type_of(value));
+    }
+    let mut output_types : [usize] = [];
+    for output in code.outputs {
+        output_types.push(register_type(g, a, a.hir.places[output].ty));
+    }
+    let returns : usize = match output_types.len() {
+        0 => llvm::void_type(g.l),
+        1 => output_types[0],
+        _ => llvm::struct_type(g.l, output_types),
+    };
+    let result : usize = llvm::inline_asm(g.l, returns, parameter_types, code.template, code.constraints, arguments);
+    for index in 0..code.outputs.len() {
+        let place_type : TypeId = a.hir.places[code.outputs[index]].ty;
+        let mut value : usize = if code.outputs.len() == 1 { result } else { llvm::extract_value(g.l, result, index as u32) };
+        if place_type == sema_types::BOOL {
+            value = llvm::int_cast(g.l, value, llvm::bool_type(g.l), false);
+        }
+        let destination : usize = expressions::place_pointer(g, a, code.outputs[index]) ?? return none;
+        llvm::store(g.l, value, destination);
+    }
+    some(llvm::unit_value(g.l))
+}
+
+fn register_type(g : Gen, a : Analyzer, t : TypeId) -> usize {
+    if t == sema_types::BOOL {
+        return llvm::int_type(g.l, 8);
+    }
+    gen::ty(g, a, t)
+}
+
+// ---------- async: wątki systemu ----------
+//
+// Wywołanie `async fn` tworzy blok `{ i64 wątek, R wynik, argumenty... }` (z `malloc`)
+// i uruchamia wątek `pthread_create(&blok.wątek, null, xore.task.run.<funkcja>, blok)`.
+// Zadanie (`async T`) to wskaźnik na ten blok. `await` czeka (`pthread_join`), odczytuje
+// wynik i zwalnia blok. Zadanie zwolnione bez `await` też najpierw czeka na wątek.
+
+fn task_block_type(g : Gen, a : Analyzer, function : FunctionId, result : TypeId) -> usize {
+    let mut fields : [usize] = [llvm::int_type(g.l, 64), gen::ty(g, a, result)];
+    for parameter in a.functions[function].parameters {
+        fields.push(gen::ty(g, a, parameter));
+    }
+    llvm::struct_type(g.l, fields)
+}
+
+// Początek bloku wspólny dla wszystkich zadań o tym samym wyniku (dla `await` i zwalniania).
+fn task_prefix_type(g : Gen, a : Analyzer, result : TypeId) -> usize =
+    llvm::struct_type(g.l, [llvm::int_type(g.l, 64), gen::ty(g, a, result)]);
+
+// Wywołanie `async fn`: `t` to typ wyrażenia (`async T`).
+public fn spawn(mut g : Gen, a : Analyzer, function : FunctionId, arguments : [ExprId], t : TypeId) -> usize? {
+    let mut values : [usize] = [];
+    for argument in arguments {
+        values.push(expressions::expr(g, a, argument) ?? return none);
+    }
+    let result : TypeId = sema_types::task_result(a.types, t) ?? return none;
+    let block_type : usize = task_block_type(g, a, function, result);
+    let block : usize = glue::c_malloc(g, llvm::size_of(block_type));
+    let allocated : usize = llvm::int_compare(g.l, llvm::INT_NE, block, null(g));
+    gen::assert(g, a, allocated, "out of memory");
+    for index in 0..values.len() {
+        llvm::store(g.l, values[index], llvm::struct_field_pointer(g.l, block_type, block, TASK_ARGUMENTS + index as u32));
+    }
+
+    let pointer : usize = llvm::pointer_type(g.l);
+    let create_type : usize = llvm::function_type(llvm::int_type(g.l, 32), [pointer, pointer, pointer, pointer], false);
+    let create : usize = glue::c_function(g, "pthread_create", create_type);
+    let thread : usize = llvm::struct_field_pointer(g.l, block_type, block, TASK_THREAD);
+    let trampoline : usize = task_trampoline(g, a, function, result);
+    let status : usize = llvm::call(g.l, create_type, create, [thread, null(g), trampoline, block]);
+    let started : usize = llvm::int_compare(g.l, llvm::INT_EQ, status, llvm::const_int(llvm::int_type(g.l, 32), 0));
+    let name : str = a.functions[function].name;
+    gen::assert(g, a, started, f"cannot start a thread for `async fn {name}`");
+    some(block)
+}
+
+// `ptr xore.task.run.<funkcja>(ptr blok)` — to wykonuje nowy wątek: argumenty z bloku,
+// wywołanie funkcji, wynik do bloku.
+fn task_trampoline(mut g : Gen, a : Analyzer, function : FunctionId, result : TypeId) -> usize {
+    let name : str = f"xore.task.run.{a.functions[function].symbol}";
+    match llvm::get_function(g.l, name) {
+        some(existing) => return existing,
+        none => {}
+    }
+    let pointer : usize = llvm::pointer_type(g.l);
+    let trampoline_type : usize = llvm::function_type(pointer, [pointer], false);
+    let trampoline : usize = llvm::add_function(g.l, name, trampoline_type);
+    llvm::set_link_once(trampoline);
+
+    let resume : usize = llvm::current_block(g.l);
+    llvm::position_at_end(g.l, llvm::append_block(g.l, trampoline, "entry"));
+    let block : usize = llvm::parameter(trampoline, 0);
+    let block_type : usize = task_block_type(g, a, function, result);
+    let mut arguments : [usize] = [];
+    for index in 0..a.functions[function].parameters.len() {
+        let parameter_type : usize = gen::ty(g, a, a.functions[function].parameters[index]);
+        let field : usize = llvm::struct_field_pointer(g.l, block_type, block, TASK_ARGUMENTS + index as u32);
+        arguments.push(llvm::load(g.l, parameter_type, field));
+    }
+    let callee : usize = gen::function_value(g, a, function);
+    let function_type : usize = types::function(g.types, g.l, a, a.functions[function]);
+    let value : usize = llvm::call(g.l, function_type, callee, arguments);
+    let stored : usize = if llvm::is_void(types::return_type(g.types, g.l, a, a.functions[function])) { llvm::unit_value(g.l) } else { value };
+    llvm::store(g.l, stored, llvm::struct_field_pointer(g.l, block_type, block, TASK_RESULT));
+    llvm::ret(g.l, null(g));
+    llvm::position_at_end(g.l, resume);
+    trampoline
+}
+
+// Czeka na wątek zadania (`pthread_join`).
+fn join(g : Gen, a : Analyzer, block : usize, result : TypeId) -> unit {
+    let i64_type : usize = llvm::int_type(g.l, 64);
+    let join_type : usize = llvm::function_type(llvm::int_type(g.l, 32), [i64_type, llvm::pointer_type(g.l)], false);
+    let pthread_join : usize = glue::c_function(g, "pthread_join", join_type);
+    let thread : usize = llvm::load(g.l, i64_type, llvm::struct_field_pointer(g.l, task_prefix_type(g, a, result), block, TASK_THREAD));
+    llvm::call(g.l, join_type, pthread_join, [thread, null(g)]);
+}
+
+// `await zadanie` — `t` to typ wyniku (`T` albo `T ! E`).
+public fn await_task(mut g : Gen, a : Analyzer, task : ExprId, t : TypeId) -> usize? {
+    let block : usize = expressions::expr(g, a, task) ?? return none;
+    join(g, a, block, t);
+    let prefix_type : usize = task_prefix_type(g, a, t);
+    let value : usize = llvm::load(g.l, gen::ty(g, a, t), llvm::struct_field_pointer(g.l, prefix_type, block, TASK_RESULT));
+    glue::c_free(g, block);
+    some(value)
+}
+
+// Zwalnianie zadania bez `await` (w funkcji `xore.drop.task.*`): czeka, zwalnia wynik i blok.
+// `slot` to adres zmiennej z zadaniem; pusta (wyzerowana) zmienna nic nie robi.
+public fn drop_task(mut g : Gen, a : Analyzer, function : usize, result : TypeId, slot : usize) -> unit {
+    let block : usize = llvm::load(g.l, llvm::pointer_type(g.l), slot);
+    let present : usize = llvm::int_compare(g.l, llvm::INT_NE, block, null(g));
+    let drop_block : usize = llvm::append_block(g.l, function, "task");
+    let end_block : usize = llvm::append_block(g.l, function, "task.end");
+    llvm::conditional_branch(g.l, present, drop_block, end_block);
+    llvm::position_at_end(g.l, drop_block);
+    join(g, a, block, result);
+    glue::drop_value(g, a, result, llvm::struct_field_pointer(g.l, task_prefix_type(g, a, result), block, TASK_RESULT));
+    glue::c_free(g, block);
+    llvm::branch(g.l, end_block);
+    llvm::position_at_end(g.l, end_block);
+}

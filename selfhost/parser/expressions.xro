@@ -324,6 +324,10 @@ fn is_ident(kind : TokenKind) -> bool {
 fn parse_primary(mut p : Parser) -> ExprId ! Reported {
     let begin : usize = parser::start(p);
 
+    if at_low_level_start(p) {
+        return parse_low_level(p)?;
+    }
+
     let kind : ExprKind = match parser::kind(p) {
         TokenKind::Int(_) | TokenKind::Float(_) | TokenKind::Str(_) | TokenKind::Char(_)
         | TokenKind::Keyword(Keyword::True) | TokenKind::Keyword(Keyword::False) => return parse_literal(p)?,
@@ -601,6 +605,9 @@ fn parse_closure(mut p : Parser) -> ExprId ! Reported {
 
 // Samo `if`/`match`/`for`/`while`, bez operatorów za nim (dla instrukcji w bloku).
 public fn parse_control_flow(mut p : Parser) -> ExprId ! Reported {
+    if at_low_level_start(p) {
+        return parse_low_level(p)?;
+    }
     match parser::kind(p) {
         TokenKind::Keyword(Keyword::If) => parse_if(p)?,
         TokenKind::Keyword(Keyword::Match) => parse_match(p)?,
@@ -714,4 +721,45 @@ fn parse_while(mut p : Parser) -> ExprId ! Reported {
     let condition : ExprId = parse_condition(p)?;
     let body : BlockId = statements::parse_block(p)?;
     add_expr(p, ExprKind::While(condition, body), begin)
+}
+
+// ---------- pamięć i sprzęt: `unsafe`, `region`, `fasm` ----------
+
+// Czy tu zaczyna się `unsafe { }`, `region nazwa { }` albo `fasm { }`?
+// `region` nie jest słowem kluczowym (to częsta nazwa zmiennej), więc rozpoznajemy go po kształcie:
+// `region`, nazwa i `{`.
+public fn at_low_level_start(p : Parser) -> bool {
+    match parser::kind(p) {
+        TokenKind::Keyword(Keyword::Unsafe) => parser::nth_kind(p, 1) == TokenKind::LBrace,
+        TokenKind::Asm(_) => true,
+        TokenKind::Ident(name) => name == "region" and is_name_token(parser::nth_kind(p, 1)) and parser::nth_kind(p, 2) == TokenKind::LBrace,
+        _ => false,
+    }
+}
+
+fn is_name_token(kind : TokenKind) -> bool = match kind {
+    TokenKind::Ident(_) => true,
+    _ => false,
+};
+
+fn parse_low_level(mut p : Parser) -> ExprId ! Reported {
+    let begin : usize = parser::start(p);
+    match parser::kind(p) {
+        TokenKind::Keyword(Keyword::Unsafe) => {
+            parser::bump(p);
+            let body : BlockId = statements::parse_block(p)?;
+            return add_expr(p, ExprKind::Unsafe(body), begin);
+        }
+        TokenKind::Asm(text) => {
+            let token : Token = parser::bump(p);
+            // Tekst kończy się tuż przed zamykającym `}`.
+            let text_start : usize = token.end - 1 - text.len();
+            return add_expr(p, ExprKind::Asm(text, text_start), begin);
+        }
+        _ => {}
+    }
+    parser::bump(p); // `region`
+    let name : Ident = parser::expect_ident(p, "a region name")?;
+    let body : BlockId = statements::parse_block(p)?;
+    add_expr(p, ExprKind::Region(name, body), begin)
 }

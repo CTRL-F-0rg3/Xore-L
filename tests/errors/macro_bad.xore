@@ -1,0 +1,8 @@
+!makro square(x) = x * x;
+!makro square(y) = y;
+!makro forever(x) = forever(x) + 1;
+
+fn main() -> unit {
+    let a : i32 = square(2, 3);
+    let b : i32 = forever(1);
+}

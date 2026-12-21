@@ -1,0 +1,119 @@
+// Bloki `fasm { }` poza funkcjami: prawdziwy FASM (flat assembler).
+//
+//     fasm {
+//         public xore_answer
+//         xore_answer:
+//             mov rax, 42
+//             ret
+//     }
+//     extern fn xore_answer() -> i64;
+//
+// Każdy blok trafia do `<build>/<exe|elf>/fasm/<moduł>.<n>.asm` i jest składany poleceniem
+// `fasm plik.asm plik.o`; pliki `.o` dołączamy przy linkowaniu. Blok bez własnej dyrektywy
+// `format` dostaje na początek `format ELF64` i sekcję kodu, więc zwykle wystarczy sam kod.
+// Linie zaczynające się nazwą instrukcji z `ins.xml` są zastępowane jej treścią.
+// Program `fasm` można wskazać zmienną `XORE_FASM`.
+
+use import std::env;
+use crate::codegen::compile;
+use crate::driver::link;
+use crate::driver::link::CommandResult;
+use crate::sema::analyzer::Analyzer;
+use crate::sema::asm;
+use crate::text::path;
+
+// Wynik składania: pliki obiektowe albo opis błędu (z wyjściem FASM).
+public struct Assembled {
+    public objects : [str],
+    public error   : str?,
+}
+
+// Składa wszystkie bloki programu w katalogu `directory`.
+public fn assemble(a : Analyzer, directory : str) -> Assembled {
+    let mut objects : [str] = [];
+    if a.asm_blocks.len() == 0 {
+        return Assembled { objects, error: none };
+    }
+    let fasm_dir : str = path::join(directory, "fasm");
+    if not compile::create_dir_all(fasm_dir) {
+        return Assembled { objects, error: some(f"cannot create `{fasm_dir}`") };
+    }
+    let program : str = env::var("XORE_FASM") ?? "fasm";
+    for index in 0..a.asm_blocks.len() {
+        let module : str = link::join(a.modules[a.asm_blocks[index].module].path, ".");
+        let source : str = path::join(fasm_dir, f"{module}.{index}.asm");
+        let object : str = path::join(fasm_dir, f"{module}.{index}.o");
+        // Instrukcje z `ins.xml` działają tu tak samo jak w blokach w funkcjach.
+        let text : str = asm::expand_instructions(a.options.asm_instructions, a.asm_blocks[index].text);
+        if not compile::write_file(source, with_format(text)) {
+            return Assembled { objects, error: some(f"cannot write `{source}`") };
+        }
+        let result : CommandResult = link::run_command([program, source, object]);
+        if not result.started {
+            return Assembled { objects, error: some(f"cannot run `{program}`: is FASM installed? (set XORE_FASM to its path)") };
+        }
+        if result.status != 0 {
+            return Assembled { objects, error: some(f"`{program} {source}` failed:\n{trim(result.output)}") };
+        }
+        objects.push(object);
+    }
+    Assembled { objects, error: none }
+}
+
+// Dopisuje `format ELF64` i sekcję kodu, jeśli blok ich nie ma.
+fn with_format(text : str) -> str {
+    let mut has_format : bool = false;
+    let mut has_section : bool = false;
+    for line in lines(text) {
+        let word : str = first_word(line);
+        if word == "format" {
+            has_format = true;
+        }
+        if word == "section" {
+            has_section = true;
+        }
+    }
+    let mut result : str = "";
+    if not has_format {
+        result = "format ELF64\n";
+    }
+    if not has_section and not has_format {
+        result = f"{result}section '.text' executable\n";
+    }
+    f"{result}{text}\n"
+}
+
+fn lines(text : str) -> [str] {
+    let mut result : [str] = [];
+    let mut start : usize = 0;
+    for index in 0..text.len() {
+        if text[index] == '\n' as u8 {
+            result.push(text[start..index]);
+            start = index + 1;
+        }
+    }
+    if start < text.len() {
+        result.push(text[start..text.len()]);
+    }
+    result
+}
+
+fn first_word(line : str) -> str {
+    let mut start : usize = 0;
+    while start < line.len() and (line[start] == ' ' as u8 or line[start] == '\t' as u8) {
+        start += 1;
+    }
+    let mut end : usize = start;
+    while end < line.len() and line[end] != ' ' as u8 and line[end] != '\t' as u8 and line[end] != '\r' as u8 {
+        end += 1;
+    }
+    line[start..end]
+}
+
+fn trim(text : str) -> str {
+    let mut end : usize = text.len();
+    while end > 0 and (text[end - 1] == '\n' as u8 or text[end - 1] == ' ' as u8) {
+        end -= 1;
+    }
+    text[0..end]
+}

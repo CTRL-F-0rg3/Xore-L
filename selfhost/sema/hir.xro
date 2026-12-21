@@ -22,6 +22,7 @@ public type ExprId = usize;
 public type BlockId = usize;
 public type PatternId = usize;
 public type PlaceId = usize;
+public type GlobalId = usize;
 
 // Cały program po analizie.
 public struct Program {
@@ -89,7 +90,47 @@ public struct Function {
     public is_inline   : bool,
     public is_pure     : bool,
     public is_public   : bool,
+    // `async fn`: wywołanie startuje wątek i daje zadanie `async T`.
+    public is_async    : bool,
+    // Funkcja z bloku `alocator { }` (widzi jego stan, działa jak w `unsafe`).
+    public in_allocator : bool,
     public span        : Span,
+}
+
+// Zmienna globalna — na razie tylko stan alokatora (`let mut` w `alocator { }`).
+public struct Global {
+    public name    : str,
+    // Nazwa symbolu, np. `xore.alocator.next`.
+    public symbol  : str,
+    public ty      : TypeId,
+    public mutable : bool,
+    // Wartość początkowa (stała znana w czasie kompilacji).
+    public value   : ExprId,
+}
+
+// Alokator programu: funkcje `alloc(size, align) -> usize` i `free(address, size)`.
+public struct Allocator {
+    public alloc  : FunctionId,
+    public free   : FunctionId,
+    public module : ModuleId,
+}
+
+// Blok `fasm { }` poza funkcją — kod dla prawdziwego FASM.
+public struct AsmModule {
+    public text   : str,
+    public module : ModuleId,
+}
+
+// Wstawka asemblera w funkcji, gotowa dla LLVM.
+public struct AsmCode {
+    // Kod w składni Intel; operandy jako `$0`, `$1`...
+    public template    : str,
+    // Opis operandów dla LLVM: wyjścia, wejścia, zmieniane rejestry.
+    public constraints : str,
+    // Wartości wejściowe (w kolejności numerów operandów po wyjściach).
+    public inputs      : [ExprId],
+    // Miejsca, do których trafiają wyjścia (zmienne `mut` użyte w bloku).
+    public outputs     : [PlaceId],
 }
 
 public struct Body {
@@ -269,6 +310,27 @@ public enum ExprKind {
     Assign(PlaceId, BinaryOp?, ExprId),
     // Sprawdzenie w czasie działania (np. `requires`); przy `false` — panika z komunikatem.
     Assert(ExprId, str),
+
+    // ----- pamięć, sprzęt, wątki -----
+    // `unsafe { }` — zwykły blok, ale analiza własności nie zgłasza w nim błędów.
+    Unsafe(BlockId),
+    // `region nazwa { }`: blok i zmienne spoza regionu zmieniane w środku — na końcu ich
+    // wartości są kopiowane ze sterty regionu do zwykłej pamięci.
+    Region(BlockId, [LocalId]),
+    // `fasm { }` w funkcji
+    Asm(AsmCode),
+    // Odczyt zmiennej globalnej.
+    Global(GlobalId),
+    // `p[i]` dla wskaźnika `*T`.
+    PointerIndex(ExprId, ExprId),
+    // `p.read()` — odczyt `volatile`.
+    PointerRead(ExprId),
+    // `p.write(v)` — zapis `volatile`.
+    PointerWrite(ExprId, ExprId),
+    // Wywołanie `async fn`: start wątku z funkcją i argumentami; wynik to zadanie.
+    Spawn(FunctionId, [ExprId]),
+    // `await zadanie` — czeka na koniec wątku i daje wynik funkcji.
+    Await(ExprId),
 }
 
 public struct MatchArm {
@@ -306,6 +368,10 @@ public enum PlaceKind {
     Field(PlaceId, usize),
     // miejsce tablicy i indeks
     Index(PlaceId, ExprId),
+    // zmienna globalna (stan alokatora)
+    Global(GlobalId),
+    // `p[i] = v` — wskaźnik i indeks
+    Pointer(ExprId, ExprId),
 }
 
 public struct Block {
@@ -322,4 +388,6 @@ public enum Stmt {
     // `where x : T = wynik else { ... }` — przy błędzie wykonuje blok (który musi wyjść z funkcji).
     LetElse(LocalId, ExprId, BlockId),
     Expr(ExprId),
+    // `free x;` — zwolnienie wartości zmiennej od razu (i miejsce w kodzie)
+    Free(LocalId, Span),
 }

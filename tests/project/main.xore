@@ -1,0 +1,9 @@
+// Projekt budowany z xore.toml: instrukcje z ins.xml w bloku `fasm`.
+fn main() -> unit {
+    let mut value : i64 = 21;
+    fasm {
+        spin_pause
+        double_it
+    }
+    print(f"configured: {value}");
+}

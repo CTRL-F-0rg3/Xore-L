@@ -1,0 +1,8 @@
+$ xore ast tests/errors/macro_bad.xore
+--- exit: 0
+--- stdout
+(makro square (x) (* x x))
+(makro square (y) y)
+(makro forever (x) (+ (call forever x) 1))
+(fn main () -> unit { (let a : i32 (call square 2 3)); (let b : i32 (call forever 1)); })
+--- stderr

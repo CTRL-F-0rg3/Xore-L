@@ -1,0 +1,8 @@
+fn main() -> unit {
+    let mut x : i64 = 1;
+    let s : str = "a";
+    fasm {
+        mov {x}, {missing}
+        mov {x}, {s}
+    }
+}

@@ -12,6 +12,12 @@ syntax keyword xoreContract     where requires ensures
 syntax keyword xoreConditional  if elif else match
 syntax keyword xoreRepeat       for in while
 syntax keyword xoreFlow         break continue return fail catch
+syntax keyword xoreUnsafe       unsafe alocator
+" `region nazwa {` i `free x;` — słowa tylko w tym miejscu (gdzie indziej to zwykłe nazwy)
+syntax match xoreUnsafe '\<region\ze\s\+\h\w*\s*{'
+syntax match xoreUnsafe '\<free\ze\s\+\h\w*\s*;'
+" `!makro nazwa`
+syntax match xoreMacroDef '!makro\>' nextgroup=xoreFuncName skipwhite
 syntax keyword xoreOperatorWord and or not
 syntax keyword xoreBoolean      true false
 syntax keyword xoreConstant     some none
@@ -55,6 +61,15 @@ syntax match xoreChar "'\%(\\u{\x\+}\|\\.\|[^\\']\)'" contains=xoreEscape
 " ---------- operatory ----------
 syntax match xoreOperator '|>\|??\|->\|=>\|\.\.=\|\.\.\|::\|\*\*\|[-+*/%=<>!&|^~?]'
 
+" ---------- fasm { } ----------
+" Tekst asemblera: komentarze `;`, operandy `{zmienna}`, rejestry, liczby.
+syntax region xoreFasm matchgroup=xoreUnsafe start='\<fasm\s*{' end='}' contains=xoreFasmComment,xoreFasmOperand,xoreFasmRegister,xoreFasmNumber,xoreFasmString
+syntax match xoreFasmComment ';.*$' contained
+syntax match xoreFasmOperand '{\h\w*}' contained
+syntax match xoreFasmRegister '\<\%([re]\=[abcd]x\|[abcd][lh]\|[re]\=\%(si\|di\|sp\|bp\)\|r\%(8\|9\|1[0-5]\)[dwb]\=\|[xyz]mm\d\+\|k[0-7]\|cr\d\)\>' contained
+syntax match xoreFasmNumber '\<\%(0x\x\+\|\d\x*h\|\d\+\)\>' contained
+syntax region xoreFasmString start='"' end='"' contained oneline
+
 " ---------- komentarze ----------
 syntax keyword xoreTodo TODO FIXME XXX NOTE contained
 syntax region xoreComment start='//' end='$' contains=xoreTodo,@Spell
@@ -69,6 +84,13 @@ highlight default link xoreContract           Keyword
 highlight default link xoreConditional        Conditional
 highlight default link xoreRepeat             Repeat
 highlight default link xoreFlow               Statement
+highlight default link xoreUnsafe             Special
+highlight default link xoreMacroDef           Macro
+highlight default link xoreFasmComment        Comment
+highlight default link xoreFasmOperand        Identifier
+highlight default link xoreFasmRegister       Constant
+highlight default link xoreFasmNumber         Number
+highlight default link xoreFasmString         String
 highlight default link xoreOperatorWord       Operator
 highlight default link xoreBoolean            Boolean
 highlight default link xoreConstant           Constant

@@ -145,6 +145,9 @@ Wtedy `Ctrl+Shift+B` buduje program, a błędy pojawiają się w kodzie i w pane
 | polecenie | co robi |
 |---|---|
 | `xore build main.xore` | buduje program (domyślnie plik wykonywalny w `build/` obok pliku) |
+| `xore build` | buduje projekt opisany w `./xore.toml` |
+| `xore init [katalog]` | tworzy `xore.toml` i `main.xore` |
+| `xore target [triple]` | tworzy `target.json`, `proc.xml`, `ins.xml` dla tej maszyny |
 | `xore run main.xore -- argumenty` | buduje i uruchamia; argumenty po `--` trafiają do programu |
 | `xore check pliki...` | sprawdza składnię plików (bez budowania) |
 | `xore explain E0300` | wyjaśnia kod błędu: przyczyna, przykład, jak naprawić |
@@ -160,7 +163,9 @@ Wtedy `Ctrl+Shift+B` buduje program, a błędy pojawiają się w kodzie i w pane
 | `--emit exe,elf,bin,xrb,ll,asm,obj` | co ma powstać (można kilka, po przecinku) |
 | `-o ścieżka` | gdzie zapisać plik wykonywalny |
 | `--out-dir katalog` | katalog na wyniki (domyślnie `build/` obok pliku głównego) |
-| `--target triple` | platforma docelowa, np. `aarch64-unknown-linux-gnu` |
+| `--target triple` | platforma docelowa, np. `aarch64-unknown-linux-gnu`, albo plik `target.json` |
+| `--proc proc.xml` | opis procesora: model, rozszerzenia, rejestry |
+| `--ins ins.xml` | własne instrukcje dla bloków `fasm { }` |
 | `--name nazwa` | nazwa programu (domyślnie nazwa pliku głównego) |
 | `--lib` | buduje bibliotekę: `build/nazwa/lib.xrb` + `lib.xrh` |
 | `--linker-script plik` | skrypt linkera dla `elf`/`bin` (np. jądro w górnej połowie pamięci) |
@@ -941,7 +946,8 @@ Jeśli pliku nie ma, program wypisze `error: cannot open the file` i zakończy s
 # Własność
 
 Listy (i wartości zawierające listy) mają dokładnie jednego **właściciela**. Kiedy właściciel
-znika (koniec bloku), pamięć jest zwalniana — bez odśmiecacza i bez ręcznego `free`.
+znika (koniec bloku), pamięć jest zwalniana — bez odśmiecacza. Kto chce zwolnić wcześniej
+albo przydzielać inaczej, ma `free`, regiony i własny alokator (następny rozdział).
 
 ## Przeniesienie
 
@@ -997,6 +1003,465 @@ fn main() -> unit {
 
 Kompilator śledzi przeniesienia także przez gałęzie `if`/`match` i pętle: lista przeniesiona
 w jednej gałęzi jest potem „może przeniesiona” i też nie wolno jej użyć.
+
+# Pamięć ręcznie i niski poziom
+
+Zwykle pamięcią zarządza własność: lista znika razem z właścicielem. Ten rozdział opisuje,
+jak przejąć nad tym kontrolę: zwolnić coś wcześniej (`free`), przydzielać naraz w arenie
+(`region`), czytać i pisać przez surowe wskaźniki (`unsafe`, `*T`), podmienić stertę całego
+programu (`alocator { }`) i pisać w asemblerze (`fasm { }`).
+
+## free: zwolnienie od razu
+
+`free x;` zwalnia wartość zmiennej teraz, a nie na końcu bloku. To bezpieczne: kompilator
+traktuje `free` jak przeniesienie, więc użycie zmiennej po nim jest błędem E0413
+(„`x` was freed here”). Zwolnić może tylko właściciel — zmienna z `let` albo parametr `own`
+(inaczej E0421). Zmienna znów jest użyteczna, gdy dostanie nową wartość.
+
+```xore-run
+fn main() -> unit {
+    let mut big : [i64] = [];
+    for i in 0..100000 as i64 {
+        big.push(i);
+    }
+    print(big.len());
+    free big;                  // pamięć wraca od razu, nie na końcu `main`
+    big = [1, 2, 3];           // nowa wartość — można znów używać
+    print(big.len());
+}
+```
+
+```output
+100000
+3
+```
+
+`free` jest słowem tylko w tym miejscu (`free nazwa;`), więc funkcja z C `free(adres)` dalej
+działa jak zwykle.
+
+## region: arena
+
+`region nazwa { ... }` to blok, w którym każda lista dostaje pamięć z **areny** — dużych
+kawałków przydzielanych rzadko. Zwalnianie w środku nic nie kosztuje, a na końcu bloku cała
+arena znika naraz. To dobre miejsce na obliczenia z dużą liczbą krótko żyjących list.
+
+Wartości wychodzące z regionu są **kopiowane automatycznie** poza arenę:
+
+- wynik bloku (`let x = region r { ...; lista }`),
+- wartość zwracana przez `return` albo błąd z `fail` / `?` wewnątrz regionu,
+- zmienne spoza regionu zmieniane w środku (`wynik.push(...)`, przypisanie, parametr `mut`).
+
+Dzięki temu nic nie wskazuje na zwolnioną arenę, a reszta programu nie musi wiedzieć,
+że region w ogóle był.
+
+```xore-run
+fn squares_even(n : i64) -> [i64] {
+    let mut kept : [i64] = [];
+    region scratch {
+        let mut temp : [i64] = [];        // w arenie
+        for i in 0..n {
+            temp.push(i * i);
+        }
+        for value in temp {
+            if value % 2 == 0 {
+                kept.push(value);          // `kept` jest spoza regionu: dostanie kopię
+            }
+        }
+    }                                      // arena znika, `temp` razem z nią
+    kept
+}
+
+fn main() -> unit {
+    let result : [i64] = squares_even(10);
+    print(f"{result.len()} {result[4]}");
+    let small : [i64] = region r { [1, 2, 3] };   // wynik regionu też jest kopiowany
+    print(small.len());
+}
+```
+
+```output
+5 64
+3
+```
+
+Regiony można zagnieżdżać, a `break`, `continue`, `return`, `fail` i `?` zamykają je po
+drodze. Każdy wątek (`async`) ma własny bieżący region. Napisy `f"..."` nigdy nie trafiają
+do areny (napisy nie są zwalniane), więc można je bez obaw wynosić z regionu.
+
+## unsafe i wskaźniki *T
+
+`*T` to surowy wskaźnik na wartość typu `T` (adres w pamięci). Wskaźnik powstaje z adresu
+(`usize`) i z powrotem się w niego zamienia:
+
+```xore
+let p : *u32 = 0xFEE00000 as usize as *u32;    // np. rejestr urządzenia
+let address : usize = p as usize;
+```
+
+Wszystko, co sięga do pamięci przez wskaźnik, wymaga bloku `unsafe { }` (inaczej E0416) —
+kompilator nie sprawdzi, gdzie wskaźnik pokazuje, więc takie miejsca muszą być widoczne:
+
+| zapis | znaczenie |
+|---|---|
+| `p.read()` | odczyt `volatile` (kompilator go nie usunie ani nie połączy — dla MMIO) |
+| `p.write(v)` | zapis `volatile` |
+| `p[i]` | odczyt elementu `i` (adres `p + i * rozmiar T`) |
+| `p[i] = v` | zapis elementu `i` |
+| `p == q` | porównanie adresów |
+
+Wewnątrz `unsafe` nie ma sprawdzania własności: pożyczanie i przeniesienia nie są zgłaszane.
+Wskaźnik może pokazywać tylko na wartości bez list (liczby, `bool`, `char`, struktury z nich).
+
+```xore-run
+extern fn malloc(size : usize) -> usize;
+extern fn free(address : usize) -> unit;
+
+fn main() -> unit {
+    unsafe {
+        let address : usize = malloc(16);
+        let p : *i32 = address as *i32;
+        p.write(11);
+        p[1] = 21;
+        p[2] = p[0] + p[1];
+        print(f"{p.read()} {p[1]} {p[2]}");
+        free(address);
+    }
+}
+```
+
+```output
+11 21 32
+```
+
+## alocator: własna sterta
+
+Blok `alocator { }` (bez nazwy, najwyżej jeden w programie) podmienia stertę **całego**
+programu: każda lista, każda kopia i każdy region bierze pamięć z niego. Wewnątrz:
+
+- stan — zmienne `let mut` z typem i stałą wartością początkową (żyją przez cały program),
+- `fn alloc(size : usize, align : usize) -> usize` — zwraca adres nowego bloku (0 = brak pamięci,
+  program się wtedy zatrzymuje),
+- `fn free(address : usize, size : usize) -> unit` — oddaje blok (z jego rozmiarem),
+- dowolne inne funkcje pomocnicze.
+
+Całe wnętrze działa jak `unsafe`: wskaźniki są dozwolone, własność nie jest sprawdzana.
+Stan nie może zawierać list (lista potrzebowałaby już istniejącego alokatora) — błąd E0417.
+Funkcje alokatora należą do modułu, więc nazwa `free` z C w tym samym module byłaby
+podwójną definicją (E0204); alokator zwykle i tak korzysta z `mmap`/`munmap` albo z pamięci
+podanej przez bootloader.
+
+```xore-run
+extern fn mmap(address : usize, length : usize, protection : i32, flags : i32, fd : i32, offset : i64) -> usize;
+extern fn munmap(address : usize, length : usize) -> i32;
+
+alocator {
+    let mut live : i64 = 0;
+
+    fn alloc(size : usize, align : usize) -> usize {
+        live += 1;
+        mmap(0, size, 3, 34, -1, 0)           // PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS
+    }
+
+    fn free(address : usize, size : usize) -> unit {
+        live -= 1;
+        munmap(address, size);
+    }
+}
+
+fn main() -> unit {
+    let mut numbers : [i64] = [];
+    for i in 0..1000 as i64 {
+        numbers.push(i);
+    }
+    print(numbers[999]);
+}
+```
+
+```output
+999
+```
+
+W programach bez systemu (`--emit elf`, `bin`) alokator daje to, czego tam brakowało:
+listy i regiony. Przykład dla jądra — prosty alokator „bump” w obszarze od bootloadera:
+
+```xore
+alocator {
+    let mut next : usize = 0x400000;          // początek wolnej pamięci
+    let mut end : usize = 0x800000;
+
+    fn alloc(size : usize, align : usize) -> usize {
+        let address : usize = (next + align - 1) / align * align;
+        if address + size > end {
+            return 0;
+        }
+        next = address + size;
+        address
+    }
+
+    fn free(address : usize, size : usize) -> unit {}
+}
+```
+
+Alokator nie jest chroniony przed wątkami: program z `async`, który używa własnego
+alokatora, musi sam zadbać o blokadę (np. `fasm { lock xchg ... }`).
+
+## fasm: asembler w funkcji
+
+Blok `fasm { }` w funkcji to wstawka asemblera x86-64 w składni Intel (tej samej co FASM).
+`{nazwa}` to wartość zmiennej w rejestrze; zmienna `mut` jest po bloku zapisywana z powrotem.
+Kompilator sam ustala, które rejestry wstawka zmienia (`rax`, `eax`, `al` → `rax` itd.),
+i zakłada, że może zmienić pamięć i flagi. `;` zaczyna komentarz.
+
+```xore-run
+fn add_asm(a : i64, b : i64) -> i64 {
+    let mut result : i64 = a;
+    fasm {
+        add {result}, {b}      ; result += b
+    }
+    result
+}
+
+fn swap_bytes(value : u32) -> u32 {
+    let mut v : u32 = value;
+    fasm {
+        bswap {v}              ; 32-bitowa zmienna → 32-bitowy rejestr (np. eax)
+    }
+    v
+}
+
+fn main() -> unit {
+    print(add_asm(40, 2));
+    print(swap_bytes(0x11223344) == 0x44332211);
+}
+```
+
+```output
+42
+true
+```
+
+Operandem może być liczba całkowita (do 64 bitów), `bool`, `char` albo wskaźnik (E0420
+dla innych typów i nieznanych nazw). Rozmiary pamięci pisze się jak w FASM: `mov qword [{p}], 0`.
+
+## fasm: prawdziwy FASM poza funkcjami
+
+Blok `fasm { }` poza funkcjami to zwykły kod dla FASM (flat assembler). Kompilator zapisuje go
+do `build/exe/fasm/<moduł>.<n>.asm`, składa poleceniem `fasm` i dołącza plik `.o` przy
+linkowaniu. Blok bez własnego `format` dostaje `format ELF64` i sekcję kodu. Zmienne xore nie
+są tu widoczne; funkcje udostępnia się przez `public` i deklaruje w xore jako `extern fn`
+(konwencja System V: argumenty w `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, wynik w `rax`).
+
+```xore
+fasm {
+    public xore_add3
+
+    xore_add3:
+        lea rax, [rdi + rsi]
+        add rax, rdx
+        ret
+}
+
+extern fn xore_add3(a : i64, b : i64, c : i64) -> i64;
+
+fn main() -> unit {
+    print(xore_add3(1, 2, 3));      // 6
+}
+```
+
+Błąd FASM to E0502 z jego komunikatem. Program `fasm` musi być zainstalowany (albo wskazany
+zmienną `XORE_FASM`). Własne instrukcje dla obu rodzajów bloków opisuje `ins.xml`
+(rozdział „Konfiguracja projektu”).
+
+# Makra
+
+Makro to kawałek kodu wstawiany w miejsce wywołania. Definiuje się je słowem `!makro`
+(w wyrażeniu po `=` albo w bloku), a wywołuje **jak zwykłą funkcję**. Parametry nie mają
+typów: każdy parametr zostaje zastąpiony kodem argumentu.
+
+```xore-run
+!makro square(x) = x * x;
+
+!makro swap(a, b) {
+    let temp : i64 = a;
+    a = b;
+    b = temp;
+}
+
+!makro ensure(condition, message) {
+    if not condition {
+        fail message;                      // wychodzi z funkcji, która wywołała makro
+    }
+}
+
+fn check(n : i64) -> i64 ! str {
+    ensure(n > 0, "n must be positive");
+    n * 10
+}
+
+fn main() -> unit {
+    print(square(3 + 1));                  // (3 + 1) * (3 + 1)
+    let mut temp : i64 = 1;
+    let mut other : i64 = 2;
+    swap(temp, other);                     // `temp` z makra nie myli się z tym tutaj
+    print(f"{temp} {other}");
+    print(f"{check(4) catch -1} {check(-4) catch -1}");
+}
+```
+
+```output
+16
+2 1
+40 -1
+```
+
+Zasady:
+
+- makra widać w **całym projekcie** i w bibliotekach, bez `use` — nazwy muszą być unikalne,
+- argument to kod, nie wartość: `square(next())` wywoła `next()` dwa razy,
+- `return` i `fail` w makrze działają w funkcji wywołującej, a parametr może być celem
+  przypisania (`a = b` w `swap`),
+- zmienne zadeklarowane w makrze (`let`, `for`, `match`) dostają ukryte nazwy, więc nie
+  zasłaniają zmiennych wywołującego; inne nazwy (funkcje, zmienne wywołującego) działają
+  normalnie,
+- makro może używać innych makr; makro wywołujące samo siebie jest błędem E0418 (po 64
+  poziomach), tak samo zła liczba argumentów albo dwa makra o tej samej nazwie.
+
+# Zadania async
+
+`async fn` działa w osobnym wątku systemu. Wywołanie takiej funkcji od razu startuje wątek
+i zwraca **zadanie** typu `async T` (`async T ! E` dla funkcji z błędem). `await zadanie`
+czeka na koniec wątku i daje wynik `T` (albo `T ! E` — wtedy jak zwykle `?` lub `catch`).
+
+```xore-run
+async fn sum_to(n : i64) -> i64 {
+    let mut total : i64 = 0;
+    for i in 0..n {
+        total += i;
+    }
+    total
+}
+
+async fn half(n : i64) -> i64 ! str {
+    if n % 2 != 0 {
+        fail "odd number";
+    }
+    n / 2
+}
+
+fn main() -> unit {
+    let first : async i64 = sum_to(1000);      // oba wątki liczą naraz
+    let second : async i64 = sum_to(100);
+    print(f"{await first} {await second}");
+    let h : i64 = await half(7) catch -1;
+    print(h);
+}
+```
+
+```output
+499500 4950
+-1
+```
+
+Zasady (E0419 przy złamaniu):
+
+- parametry zadania nie mogą być `mut` (wywołujący działa dalej w tym samym czasie),
+- listy i wartości z listami trzeba oddać zadaniu przez `own` (kopie: `.clone()`),
+- `main` nie może być `async`; zadania startuje się z `main` i tam na nie czeka.
+
+Zadanie ma właściciela jak lista: można je przenieść, oddać do funkcji (`own`) albo trzymać
+w zmiennej. Zadanie, na które nikt nie poczekał, jest kończone (`join`) przy zwalnianiu.
+`async` działa tylko w programach dla systemu (E0410 w `elf`/`bin`); program jest wtedy
+linkowany z `-pthread`.
+
+# Konfiguracja projektu
+
+Zamiast długich poleceń projekt może opisać się w plikach. Wszystkie są zwykłym tekstem;
+`xore init` i `xore target` tworzą ich pierwsze wersje (istniejących nie nadpisują).
+
+| plik | format | co opisuje | tworzy |
+|---|---|---|---|
+| `xore.toml` | TOML | projekt: nazwa, plik główny, co budować | `xore init` |
+| `target.json` | JSON | platforma: triple, procesor, skrypt linkera | `xore target` |
+| `proc.xml` | XML | procesor: model, rozszerzenia, rejestry | `xore target` |
+| `ins.xml` | XML | własne instrukcje dla `fasm { }` | `xore target` |
+
+`xore build` i `xore run` bez pliku czytają `./xore.toml`; można też podać katalog projektu
+(`xore build moj_projekt/`). Opcje z polecenia wygrywają z plikami. Ścieżki w plikach są
+względem katalogu pliku. Błąd w którymkolwiek pliku to E0503 z nazwą pliku i numerem linii.
+
+## xore.toml
+
+```toml
+[package]
+name = "demo"
+version = "0.1.0"
+main = "main.xore"
+
+[build]
+emit = ["exe"]               # exe, elf, bin, xrb, ll, asm, obj
+opt-level = 2
+out-dir = "build"
+target = "target.json"       # albo triple, np. "aarch64-unknown-linux-gnu"
+# linker-script = "link.ld"
+# lib = true
+
+[asm]
+processor = "proc.xml"
+instructions = "ins.xml"
+```
+
+## target.json
+
+```json
+{
+  "triple": "x86_64-pc-linux-gnu",
+  "cpu": "x86-64-v3",
+  "features": "+avx2,+fma",
+  "processor": "proc.xml",
+  "instructions": "ins.xml",
+  "linker-script": null
+}
+```
+
+`cpu` i `features` trafiają wprost do LLVM. Bez nich: program dla tej maszyny używa jej
+procesora, inne — ogólnego modelu architektury. `--target target.json` działa też bez
+`xore.toml`.
+
+## proc.xml
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<processor name="znver4">
+  <cpu>znver4</cpu>
+  <features>
+    <feature name="avx2"/>
+    <feature name="avx512f" enabled="false"/>
+  </features>
+  <registers>
+    <register name="cr3"/>
+  </registers>
+</processor>
+```
+
+`<cpu>` i `<features>` działają jak w `target.json` (pierwszeństwo ma `target.json`).
+`<features>` może też zawierać gotowy tekst `+avx2,-sse4a`. Rejestry z `<registers>` są
+traktowane jako zmieniane, gdy blok `fasm` w funkcji je nazywa (np. rejestry sterujące).
+
+## ins.xml
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<instructions>
+  <instruction name="spin_pause">pause</instruction>
+  <instruction name="double_it">
+    add {value}, {value}
+  </instruction>
+</instructions>
+```
+
+Linia bloku `fasm`, która zaczyna się nazwą instrukcji, jest zastępowana jej treścią (może
+mieć kilka linii i operandy `{zmienna}`). Tak można dodać instrukcje, których asembler
+jeszcze nie zna (zapisane przez `db`), albo krótkie sekwencje używane w wielu miejscach.
 
 # Moduły i biblioteki
 
@@ -1173,8 +1638,9 @@ fn main() -> unit {
 
 `xore build main.xore --emit elf` buduje statyczny plik ELF, który nie potrzebuje systemu
 operacyjnego ani biblioteki C, a `--emit bin` — surowy obraz pamięci. W takich programach
-jest tylko biblioteka `core`: nie ma `print`, `f"..."`, plików ani list (nie ma sterty).
-Użycie `std` jest błędem E0410.
+jest tylko biblioteka `core`: nie ma `print`, `f"..."` ani plików. Listy i regiony działają,
+gdy program ma własny `alocator { }` (rozdział „Pamięć ręcznie i niski poziom”) — bez niego
+nie ma sterty. Użycie `std` jest błędem E0410.
 
 ```xore
 use import core::math;
@@ -1332,6 +1798,9 @@ w kodzie xore, a nowy kompilator buduje stary.
 | `selfhost/codegen/` | generowanie LLVM IR przez LLVM C API |
 | `selfhost/driver/` | polecenia `build`/`run`, linkowanie, `.elf`/`.bin`, nagłówki |
 | `selfhost/diagnostics/` | wygląd błędów i teksty `xore explain` |
+| `selfhost/config/` | `xore.toml`, `target.json`, `proc.xml`, `ins.xml` (TOML, JSON, XML) |
+| `selfhost/syntax/macros.xro` | rozwijanie `!makro` (między loaderem a analizą) |
+| `selfhost/codegen/lowlevel.xro` | sterta, regiony, wskaźniki, `fasm` w funkcji, wątki `async` |
 | `lib/core`, `lib/std` | biblioteki dołączane do programów |
 
 ## Cykl pracy
@@ -1371,10 +1840,10 @@ Kompilator zgłasza je jako błąd E0409 („feature not supported yet”):
 - domknięcia (`|n| n * 2`), typy funkcji (`fn(i32) -> i32`), currying,
 - krotki (`(1, "dwa")`), mapy (`{ "a": 1 }`), destrukturyzacja w `let` i `for`,
 - wzorce struktur w `match`, nazwy wewnątrz wzorców `|`,
-- `async`/`await`,
 - metody konwersji ze specyfikacji (`try_as`, `parse`, `to_str`), `?.`,
 - wycinki list (`list[1..3]`) — wycinki działają dla napisów,
-- zmienne globalne (dlatego jądro Limine używa małego kawałka C).
+- zmienne globalne (poza stanem `alocator { }`; dlatego jądro Limine używa małego kawałka C),
+- wskaźnik na zmienną (operator adresu) — wskaźniki powstają z adresów `usize`.
 - odczyt błędu w `catch` (`catch` podaje tylko wartość zastępczą — patrz „Typowe wzorce”).
 
 Ograniczenia obecnej wersji: napisy tworzone w czasie działania programu (np. przez `f"..."`)
@@ -1384,10 +1853,13 @@ nie są zwalniane do jego końca.
 
 ## Słowa kluczowe {-}
 
-`and` `as` `async` `await` `break` `catch` `const` `continue` `crate` `elif` `else` `ensures`
-`enum` `extern` `fail` `false` `fn` `for` `if` `impl` `import` `in` `inline` `let` `match`
-`mut` `not` `or` `own` `private` `public` `pure` `requires` `return` `self` `Self` `some`
-`none` `struct` `trait` `true` `type` `use` `where` `while`
+`alocator` `and` `as` `async` `await` `break` `catch` `const` `continue` `crate` `elif` `else`
+`ensures` `enum` `extern` `fail` `false` `fn` `for` `if` `impl` `import` `in` `inline` `let`
+`match` `mut` `not` `or` `own` `private` `public` `pure` `requires` `return` `self` `Self`
+`some` `none` `struct` `trait` `true` `type` `unsafe` `use` `where` `while`
+
+Słowa tylko w jednym miejscu (gdzie indziej to zwykłe nazwy): `fasm {`, `region nazwa {`,
+`free nazwa;`, `!makro`.
 
 ## Kody błędów {-}
 
@@ -1406,7 +1878,11 @@ nie są zwalniane do jego końca.
 | E0406 / E0407 / E0408 | wywołanie nie-`pure` w `pure` / brak `main` / zły `main` |
 | E0409 / E0410 / E0411 / E0412 | jeszcze nieobsługiwane / brak `std` / zły argument nazwany / zły argument `mut` |
 | E0413 / E0414 / E0415 | użycie po przeniesieniu / nie można przenieść / zmiana pożyczonej |
+| E0010 | niezamknięty blok `fasm` |
+| E0416 / E0417 / E0418 | potrzebne `unsafe` / zły `alocator` / złe makro |
+| E0419 / E0420 / E0421 | zła funkcja `async` / zły blok `fasm` / nie można zwolnić |
 | E0500 / E0501 | błąd linkowania / błąd generowania kodu |
+| E0502 / E0503 | błąd FASM / zły plik konfiguracji |
 
 Pełny opis każdego kodu: `xore explain KOD`.
 

@@ -1,0 +1,19 @@
+$ xore build tests/errors/fasm_bad.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+   Compiling fasm_bad
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling fasm_bad (x86_64-pc-linux-gnu)
+--- stderr
+error[E0502]: assembler failed
+= note: `fasm OUT/errors/exe/fasm/fasm_bad.0.asm` failed:
+flat assembler  version 1.73.35  (16384 kilobytes memory, x64)
+OUT/errors/exe/fasm/fasm_bad.0.asm [4]:
+    mov rax,
+processed: mov rax,
+error: invalid operand.
+= docs: run xore explain E0502 for a detailed explanation
+
+error: could not compile `fasm_bad` due to 1 previous error

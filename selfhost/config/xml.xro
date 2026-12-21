@@ -1,0 +1,271 @@
+// Czytanie XML (`proc.xml`, `ins.xml`): elementy, atrybuty, tekst, `<!-- komentarze -->`,
+// `<?xml ...?>`, `<![CDATA[...]]>` i encje `&lt; &gt; &amp; &quot; &apos; &#NN; &#xNN;`.
+// Bez przestrzeni nazw i DTD — wystarcza do opisu procesora i instrukcji.
+
+use crate::config::value;
+use crate::config::value::Reader;
+
+public struct Node {
+    public name             : str,
+    public attribute_names  : [str],
+    public attribute_values : [str],
+    public children         : [Node],
+    // Cały tekst wewnątrz elementu (bez tekstu dzieci).
+    public text             : str,
+    public line             : usize,
+}
+
+// Wartość atrybutu.
+public fn attribute(node : Node, name : str) -> str? {
+    for index in 0..node.attribute_names.len() {
+        if node.attribute_names[index] == name {
+            return some(node.attribute_values[index]);
+        }
+    }
+    none
+}
+
+// Pierwsze dziecko o podanej nazwie.
+public fn child(node : Node, name : str) -> Node? {
+    for item in node.children {
+        if item.name == name {
+            return some(item.clone());
+        }
+    }
+    none
+}
+
+// Wszystkie dzieci o podanej nazwie.
+public fn children_named(node : Node, name : str) -> [Node] {
+    let mut found : [Node] = [];
+    for item in node.children {
+        if item.name == name {
+            found.push(item.clone());
+        }
+    }
+    found
+}
+
+// Tekst elementu bez białych znaków na początku i końcu.
+public fn trimmed_text(node : Node) -> str = trim(node.text);
+
+// Korzeń dokumentu. Przy błędzie: `none` i opis `<linia>: <co jest nie tak>` w `error`.
+public fn parse(text : str, mut error : str) -> Node? {
+    let mut r : Reader = value::reader(text);
+    skip_misc(r, error) ?? return none;
+    if value::peek(r) != '<' as u8 {
+        error = f"{r.line}: expected the root element, found {value::describe(r)}";
+        return none;
+    }
+    let root : Node = parse_element(r, error) ?? return none;
+    skip_misc(r, error) ?? return none;
+    if not value::at_end(r) {
+        error = f"{r.line}: unexpected {value::describe(r)} after the root element";
+        return none;
+    }
+    some(root)
+}
+
+// Białe znaki, komentarze i `<?...?>` między elementami.
+fn skip_misc(mut r : Reader, mut error : str) -> unit? {
+    while true {
+        value::skip_whitespace(r);
+        if value::accept(r, "<?") {
+            skip_until(r, "?>", error) ?? return none;
+        } elif value::accept(r, "<!--") {
+            skip_until(r, "-->", error) ?? return none;
+        } elif value::accept(r, "<!DOCTYPE") {
+            skip_until(r, ">", error) ?? return none;
+        } else {
+            break;
+        }
+    }
+    some(())
+}
+
+fn skip_until(mut r : Reader, end : str, mut error : str) -> unit? {
+    let line : usize = r.line;
+    while not value::at_end(r) {
+        if value::accept(r, end) {
+            return some(());
+        }
+        value::advance(r);
+    }
+    error = f"{line}: `{end}` is missing";
+    none
+}
+
+// Element od `<`.
+fn parse_element(mut r : Reader, mut error : str) -> Node? {
+    let line : usize = r.line;
+    value::advance(r); // `<`
+    let name : str = parse_name(r, error) ?? return none;
+    let mut node : Node = Node { name, attribute_names: [], attribute_values: [], children: [], text: "", line };
+
+    // atrybuty
+    while true {
+        value::skip_whitespace(r);
+        if value::accept(r, "/>") {
+            return some(node);
+        }
+        if value::accept(r, ">") {
+            break;
+        }
+        let attribute_name : str = parse_name(r, error) ?? return none;
+        value::skip_whitespace(r);
+        if not value::accept(r, "=") {
+            error = f"{r.line}: expected `=` after the attribute `{attribute_name}`, found {value::describe(r)}";
+            return none;
+        }
+        value::skip_whitespace(r);
+        let quote : u8 = value::peek(r);
+        if quote != '"' as u8 and quote != '\'' as u8 {
+            error = f"{r.line}: the value of `{attribute_name}` must be in quotes";
+            return none;
+        }
+        value::advance(r);
+        let start : usize = r.position;
+        while not value::at_end(r) and value::peek(r) != quote {
+            value::advance(r);
+        }
+        if value::at_end(r) {
+            error = f"{line}: the value of `{attribute_name}` is never closed";
+            return none;
+        }
+        let raw : str = r.text[start..r.position];
+        value::advance(r);
+        node.attribute_names.push(attribute_name);
+        node.attribute_values.push(decode(raw, r.line, error) ?? return none);
+    }
+
+    // zawartość
+    while true {
+        if value::at_end(r) {
+            error = f"{line}: `<{node.name}>` is never closed";
+            return none;
+        }
+        if value::accept(r, "</") {
+            let closing : str = parse_name(r, error) ?? return none;
+            if closing != node.name {
+                error = f"{r.line}: `</{closing}>` closes `<{node.name}>` from line {line}";
+                return none;
+            }
+            value::skip_whitespace(r);
+            if not value::accept(r, ">") {
+                error = f"{r.line}: expected `>` after `</{closing}`";
+                return none;
+            }
+            return some(node);
+        }
+        if value::accept(r, "<!--") {
+            skip_until(r, "-->", error) ?? return none;
+            continue;
+        }
+        if value::accept(r, "<![CDATA[") {
+            let start : usize = r.position;
+            skip_until(r, "]]>", error) ?? return none;
+            node.text = f"{node.text}{r.text[start..r.position - 3]}";
+            continue;
+        }
+        if value::peek(r) == '<' as u8 {
+            node.children.push(parse_element(r, error) ?? return none);
+            continue;
+        }
+        let start : usize = r.position;
+        while not value::at_end(r) and value::peek(r) != '<' as u8 {
+            value::advance(r);
+        }
+        node.text = f"{node.text}{decode(r.text[start..r.position], r.line, error) ?? return none}";
+    }
+    none
+}
+
+fn parse_name(mut r : Reader, mut error : str) -> str? {
+    let start : usize = r.position;
+    while value::is_name_byte(value::peek(r)) or value::peek(r) == ':' as u8 or value::peek(r) == '.' as u8 {
+        value::advance(r);
+    }
+    if r.position == start {
+        error = f"{r.line}: expected a name, found {value::describe(r)}";
+        return none;
+    }
+    some(r.text[start..r.position])
+}
+
+// Encje `&...;` w tekście i atrybutach.
+fn decode(text : str, line : usize, mut error : str) -> str? {
+    let mut result : str = "";
+    let mut index : usize = 0;
+    while index < text.len() {
+        if text[index] != '&' as u8 {
+            result = f"{result}{text[index..index + 1]}";
+            index += 1;
+            continue;
+        }
+        let mut end : usize = index;
+        while end < text.len() and text[end] != ';' as u8 {
+            end += 1;
+        }
+        if end >= text.len() {
+            error = f"{line}: `&` must be written as `&amp;`";
+            return none;
+        }
+        let entity : str = text[index + 1..end];
+        let decoded : str = match entity {
+            "lt" => "<",
+            "gt" => ">",
+            "amp" => "&",
+            "quot" => "\"",
+            "apos" => "'",
+            _ => {
+                if entity.len() > 1 and entity[0] == '#' as u8 {
+                    let digits : str = entity[1..entity.len()];
+                    let number : str = if digits[0] == 'x' as u8 { f"0{digits}" } else { digits };
+                    let code : i64 = value::parse_integer(number) ?? {
+                        error = f"{line}: `&{entity};` is not a valid character";
+                        return none;
+                    };
+                    value::code_point_text(code as u32)
+                } else {
+                    error = f"{line}: unknown entity `&{entity};`";
+                    return none;
+                }
+            }
+        };
+        result = f"{result}{decoded}";
+        index = end + 1;
+    }
+    some(result)
+}
+
+public fn trim(text : str) -> str {
+    let mut start : usize = 0;
+    let mut end : usize = text.len();
+    while start < end and value::is_space(text[start]) {
+        start += 1;
+    }
+    while end > start and value::is_space(text[end - 1]) {
+        end -= 1;
+    }
+    text[start..end]
+}
+
+// Tekst z encjami dla XML (`<` → `&lt;` ...).
+public fn escape(text : str) -> str {
+    let mut result : str = "";
+    for index in 0..text.len() {
+        let byte : u8 = text[index];
+        if byte == '<' as u8 {
+            result = f"{result}&lt;";
+        } elif byte == '>' as u8 {
+            result = f"{result}&gt;";
+        } elif byte == '&' as u8 {
+            result = f"{result}&amp;";
+        } elif byte == '"' as u8 {
+            result = f"{result}&quot;";
+        } else {
+            result = f"{result}{text[index..index + 1]}";
+        }
+    }
+    result
+}

@@ -1,0 +1,5 @@
+$ xore ast tests/errors/unsafe_needed.xore
+--- exit: 0
+--- stdout
+(fn main () -> unit { (let p : *i32 (as 4096 *i32)); (let x : i32 (.read p)); })
+--- stderr

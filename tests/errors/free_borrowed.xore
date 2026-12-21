@@ -1,0 +1,7 @@
+fn take(list : [i32]) -> unit {
+    free list;
+}
+fn main() -> unit {
+    let n : i32 = 5;
+    free n;
+}

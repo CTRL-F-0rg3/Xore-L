@@ -141,6 +141,17 @@ for program in tests/errors/*.xore; do
     case_run "build-error-$(basename "$program" .xore)" build "$program" --out-dir "$WORK/errors"
 done
 
+# Projekt z plikami konfiguracji: xore.toml + target.json + proc.xml + ins.xml.
+case_run build-project build tests/project --out-dir "$WORK/project"
+status=0
+"$WORK/project/configured" > "$WORK/program" 2>&1 || status=$?
+echo "--- exit: $status" >> "$WORK/program"
+record run-project.txt "$WORK/program"
+# `xore init` w pustym katalogu.
+rm -rf "$WORK/init"
+case_run init-command init "$WORK/init/new-app"
+record init-xore.toml "$WORK/init/new-app/xore.toml"
+
 # Bez systemu: `.elf` i `.bin`.
 case_run build-bare-elf-bin build examples/bare/main.xore --emit elf,bin --out-dir "$WORK/bare-elf"
 sha256sum "$WORK/bare-elf/main.bin" | cut -d' ' -f1 > "$WORK/hash"

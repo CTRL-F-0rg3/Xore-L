@@ -21,6 +21,16 @@ public struct AnalyzeOptions {
     public require_main  : bool,
     // Czy dostępna jest biblioteka `std` (nie ma jej w plikach `.elf`/`.bin` bez systemu).
     public std_available : bool,
+    // Instrukcje z `ins.xml`, rozwijane w blokach `fasm` (np. `halt` → `cli` + `hlt`).
+    public asm_instructions : [AsmInstruction],
+    // Dodatkowe nazwy rejestrów z `proc.xml` (zmieniane przez `fasm`).
+    public asm_registers    : [str],
+}
+
+// Instrukcja z `ins.xml`: nazwa i kod, który ją zastępuje.
+public struct AsmInstruction {
+    public name : str,
+    public text : str,
 }
 
 // Na co wskazuje nazwa na poziomie modułu.
@@ -121,6 +131,14 @@ public struct ConstInfo {
     public state     : ConstState,
 }
 
+// `let` ze stanu alokatora, zanim jego wartość zostanie sprawdzona.
+public struct GlobalInfo {
+    public ast    : ast::Let,
+    public module : ModuleId,
+    public start  : usize,
+    public end    : usize,
+}
+
 public struct AliasInfo {
     public ast       : ast::TypeAlias,
     public module    : ModuleId,
@@ -152,9 +170,22 @@ public struct Analyzer {
 
     public entry : hir::Entry?,
     public lang  : hir::LangItems,
+
+    // Stan alokatora i sam alokator (`alocator { }`), bloki `fasm` poza funkcjami.
+    public globals    : [hir::Global],
+    public global_info : [GlobalInfo],
+    public allocator  : hir::Allocator?,
+    public asm_blocks : [hir::AsmModule],
+    // Czy program używa `region` / `async` (generator dokłada wtedy kod pomocniczy).
+    public uses_regions : bool,
+    public uses_async   : bool,
+    // Czy wystąpił już blok `alocator` (i w którym module).
+    public allocator_seen   : bool,
+    public allocator_module : ModuleId?,
+    public allocator_span   : Span?,
 }
 
-public fn new(options : AnalyzeOptions) -> Analyzer = Analyzer {
+public fn new(own options : AnalyzeOptions) -> Analyzer = Analyzer {
     options,
     errors: [],
     modules: [],
@@ -173,6 +204,15 @@ public fn new(options : AnalyzeOptions) -> Analyzer = Analyzer {
     owned_cache: [],
     entry: none,
     lang: hir::LangItems { panic: none, main_failed: none },
+    globals: [],
+    global_info: [],
+    allocator: none,
+    asm_blocks: [],
+    uses_regions: false,
+    uses_async: false,
+    allocator_seen: false,
+    allocator_module: none,
+    allocator_span: none,
 };
 
 public fn report(mut a : Analyzer, own error : Diagnostic) -> unit {
@@ -500,6 +540,21 @@ fn resolve_type_in(mut a : Analyzer, program : Loader, tree : Ast, ty : ast::Typ
         ast::TypeKind::Optional(value) => {
             let value_type : TypeId = resolve_type(a, program, value, module, self_type);
             return types::optional(a.types, value_type);
+        }
+        ast::TypeKind::Pointer(target) => {
+            let target_type : TypeId = resolve_type(a, program, target, module, self_type);
+            return types::pointer(a.types, target_type);
+        }
+        ast::TypeKind::Async(result, error) => {
+            let mut result_type : TypeId = resolve_type(a, program, result, module, self_type);
+            match error {
+                some(error) => {
+                    let error_type : TypeId = resolve_type(a, program, error, module, self_type);
+                    result_type = types::fallible(a.types, result_type, error_type);
+                }
+                none => {}
+            }
+            return types::task(a.types, result_type);
         }
     }
     unsupported(a, span_in(a, module, start, end), "tuples");

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ogólny x86-64 z SSE2; dodatkowy rejestr do listy zmienianych. -->
+<processor name="x86-64">
+  <features>
+    <feature name="sse2"/>
+    <feature name="avx" enabled="false"/>
+  </features>
+  <registers>
+    <register name="cr2"/>
+  </registers>
+</processor>

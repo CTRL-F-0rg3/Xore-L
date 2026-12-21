@@ -38,6 +38,9 @@ public struct Options {
     public hosted            : bool,
     // Platforma docelowa; `none` — ta, na której działa kompilator.
     public target            : str?,
+    // Procesor i jego rozszerzenia (`target.json`, `proc.xml`); `none` — wybór automatyczny.
+    public cpu               : str?,
+    public features          : str?,
     public optimization      : OptLevel,
     // Czy dodać punkt wejścia (`main` / `_start`). Biblioteki go nie mają.
     public with_entry        : bool,
@@ -74,7 +77,7 @@ public fn generate(mut a : Analyzer, options : Options, mut error : str) -> Comp
     let context : usize = llvm::new_context();
     // Kod zawsze jest relokowalny (PIC). Możliwości procesora, na którym budujemy, używamy
     // tylko w programach dla tego systemu: `.elf`/`.bin` uruchamia się na innej maszynie.
-    let machine : Target = target::new(options.target, options.optimization, options.hosted, error) ?? return none;
+    let machine : Target = target::new(options.target, options.cpu, options.features, options.optimization, options.hosted, error) ?? return none;
 
     // `is_owned` dla każdego typu programu (generator kodu tylko czyta analizę).
     let mut owned : [bool] = [];
@@ -84,6 +87,12 @@ public fn generate(mut a : Analyzer, options : Options, mut error : str) -> Comp
     let scratch : Llvm = llvm::new(context, "xore.types");
     let layout : Types = types::new(scratch, a, machine.data_layout, owned);
     let mut g : Gen = gen::new(scratch, layout, options.hosted);
+    g.user_allocator = match a.allocator {
+        some(_) => true,
+        none => false,
+    };
+    g.uses_regions = a.uses_regions;
+    g.custom_heap = g.user_allocator or g.uses_regions;
 
     let mut units : [Unit] = [];
     for id in 0..a.modules.len() {

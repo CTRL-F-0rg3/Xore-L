@@ -1,0 +1,11 @@
+$ xore build tests/programs/fasm_module.xore --out-dir OUT/program-fasm_module
+--- exit: 0
+--- stdout
+   Compiling fasm_module
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling fasm_module (x86_64-pc-linux-gnu)
+     Created OUT/program-fasm_module/fasm_module
+    Finished
+--- stderr

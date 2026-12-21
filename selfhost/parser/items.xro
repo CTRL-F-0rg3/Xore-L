@@ -1,7 +1,8 @@
 // Elementy pliku: `use`, `#included`, funkcje, struktury, enumy, traity, `impl`, `type`, `const`.
 // Odpowiednik bootstrap/rust/crates/xore_parser/src/items.rs.
 
-use crate::lexer::token::{Keyword, TokenKind};
+use crate::lexer::token::{Keyword, Token, TokenKind};
+use crate::parser::expressions;
 use crate::parser::functions;
 use crate::parser::parser;
 use crate::diagnostics::diagnostic;
@@ -11,8 +12,8 @@ use crate::parser::statements;
 use crate::parser::statements::Parsed;
 use crate::parser::types;
 use crate::syntax::ast::{
-    Enum, Field, FunctionModifiers, GenericParam, Ident, Impl, IncludeTarget, Item, ItemKind, Module, Path, Struct,
-    Trait, TypeAlias, TypeId, TypeKind, Use, UseTree, UseTreeKind, Variant, VariantKind,
+    Enum, ExprId, Field, FunctionModifiers, GenericParam, Ident, Impl, IncludeTarget, Item, ItemKind, Macro, Module, Path,
+    Struct, Trait, TypeAlias, TypeId, TypeKind, Use, UseTree, UseTreeKind, Variant, VariantKind,
 };
 
 // Cały plik.
@@ -52,12 +53,21 @@ fn parse_item(mut p : Parser) -> Item ! Reported {
             let targets : [IncludeTarget] = parse_include(p)?;
             return item(p, ItemKind::Include(targets), false, begin);
         }
+        // `fasm { ... }` poza funkcją: kod dla prawdziwego FASM.
+        TokenKind::Asm(text) => {
+            let token : Token = parser::bump(p);
+            let text_start : usize = token.end - 1 - text.len();
+            return item(p, ItemKind::Asm(text, text_start), false, begin);
+        }
         _ => {}
     }
 
     // `public` albo `private` (ten drugi tylko mówi wprost to, co i tak jest domyślne).
     let is_public : bool = parser::eat_keyword(p, Keyword::Public);
     let has_visibility : bool = is_public or parser::eat_keyword(p, Keyword::Private);
+    if at_macro(p) {
+        return item(p, ItemKind::Macro(parse_macro(p)?), is_public, begin);
+    }
     let modifiers : FunctionModifiers = functions::parse_function_modifiers(p);
 
     let kind : ItemKind = match parser::kind(p) {
@@ -81,6 +91,10 @@ fn parse_other_item(mut p : Parser, has_visibility : bool) -> ItemKind ! Reporte
         TokenKind::Keyword(Keyword::Impl) => ItemKind::Impl(parse_impl(p)?),
         TokenKind::Keyword(Keyword::Type) => ItemKind::TypeAlias(parse_type_alias(p)?),
         TokenKind::Keyword(Keyword::Const) => ItemKind::Const(statements::parse_const(p)?),
+        TokenKind::Keyword(Keyword::Alocator) => {
+            parser::bump(p);
+            ItemKind::Allocator(parse_item_block(p)?)
+        }
         _ => {
             if has_visibility {
                 fail parser::unexpected(p, "an item after `public`/`private`");
@@ -339,4 +353,44 @@ fn parse_type_alias(mut p : Parser) -> TypeAlias ! Reported {
     let ty : TypeId = types::parse_type(p)?;
     parser::expect_semicolon(p)?;
     TypeAlias { name, generics, ty }
+}
+
+// ---------- makra ----------
+
+// `!makro` — `!` i nazwa `makro` (to nie jest słowo kluczowe, tylko znacznik makra).
+fn at_macro(p : Parser) -> bool {
+    if not parser::at(p, TokenKind::Bang) {
+        return false;
+    }
+    match parser::nth_kind(p, 1) {
+        TokenKind::Ident(word) => word == "makro",
+        _ => false,
+    }
+}
+
+// `!makro nazwa(a, b) { ... }` albo `!makro nazwa(a, b) = wyrażenie;`
+fn parse_macro(mut p : Parser) -> Macro ! Reported {
+    parser::bump(p); // `!`
+    parser::bump(p); // `makro`
+    let name : Ident = parser::expect_ident(p, "a macro name")?;
+    let open : usize = parser::expect(p, TokenKind::LParen)?;
+    let mut parameters : [Ident] = [];
+    while not parser::at(p, TokenKind::RParen) and not parser::at_eof(p) {
+        parameters.push(parser::expect_ident(p, "a parameter name (macro parameters have no types)")?);
+        if not parser::eat(p, TokenKind::Comma) {
+            break;
+        }
+    }
+    parser::expect_closing(p, TokenKind::RParen, open)?;
+    let mut body : ExprId = 0;
+    if parser::eat(p, TokenKind::Eq) {
+        body = expressions::parse_expr(p)?;
+        parser::expect_semicolon(p)?;
+    } elif parser::at(p, TokenKind::LBrace) {
+        let block : usize = statements::parse_block(p)?;
+        body = expressions::block_expr(p, block);
+    } else {
+        fail parser::unexpected(p, "`{` or `=` with the macro body");
+    }
+    Macro { name, parameters, body }
 }

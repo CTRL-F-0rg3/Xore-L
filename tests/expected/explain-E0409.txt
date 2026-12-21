@@ -12,8 +12,8 @@ Erroneous code
 Why this happens
     The xore syntax is larger than what the code generator supports today.
     The parser accepts the whole language, but generics, traits, closures,
-    enums, optionals, tuples, maps, async and currying are not translated to
-    machine code yet.
+    tuples, maps and currying are not translated to machine code yet. Raw
+    pointers to values that own lists (`*[i32]`) are not supported either.
 
 How to fix
     fn first_i32(items : [i32; 3]) -> i32 = items[0];

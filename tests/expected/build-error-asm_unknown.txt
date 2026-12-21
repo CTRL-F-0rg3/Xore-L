@@ -1,0 +1,26 @@
+$ xore build tests/errors/asm_unknown.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0420]: invalid `fasm` block
+--> tests/errors/asm_unknown.xore:5:18
+    |
+  4>     fasm {
+  5>         mov {x}, {missing}
+    |                  ^^^^^^^^^ cannot find `missing` in this scope
+  6>         mov {x}, {s}
+    |
+= docs: run xore explain E0420 for a detailed explanation
+
+error[E0420]: invalid `fasm` block
+--> tests/errors/asm_unknown.xore:6:18
+    |
+  5>         mov {x}, {missing}
+  6>         mov {x}, {s}
+    |                  ^^^ `s` is `str`, which does not fit in a register
+  7>     }
+    |
+= note: `fasm` operands must be integers, `bool`, `char` or pointers
+= docs: run xore explain E0420 for a detailed explanation
+
+error: could not compile `asm_unknown` due to 2 previous errors

@@ -1,0 +1,714 @@
+// Makra `!makro`: rozwijane po wczytaniu programu, przed analizą.
+//
+//     !makro square(x) = x * x;
+//     !makro check(value, message) {
+//         if not value {
+//             fail message;
+//         }
+//     }
+//
+// Makro wywołuje się jak funkcję: `square(n + 1)`, `check(ok, "zły plik");`. Wywołanie zostaje
+// zastąpione kopią ciała, w której każdy parametr to kopia kodu argumentu — więc `return`
+// i `fail` w ciele działają w funkcji, która makro wywołała. Makra widać w całym projekcie
+// (także w bibliotekach), bez `use`.
+//
+// Przebieg:
+// 1. `collect` — ciało każdego makra kopiujemy do osobnego `Ast` (wzorca),
+// 2. `expand_module` — w każdym module szukamy wywołań `nazwa(...)` i podmieniamy je na kopię
+//    wzorca. Nowe węzły też są przeglądane, więc makro może używać innych makr (do 64 poziomów).
+//
+// Higiena: zmienne zadeklarowane w ciele makra (`let`, `for`, `match`, parametry domknięć)
+// dostają nowe nazwy (`__makro3_x`), żeby nie zasłoniły zmiennych wywołującego. Inne nazwy
+// w ciele (funkcje, zmienne wywołującego) zostają jak są.
+//
+// Nowe węzły mają położenie wywołania, więc błędy w rozwiniętym kodzie wskazują wywołanie.
+// Argumenty zachowują swoje położenia.
+
+use crate::diagnostics::diagnostic;
+use crate::diagnostics::diagnostic::Diagnostic;
+use crate::loader::loader::Loader;
+use crate::syntax::ast::{Argument, Ast, Block, BlockId, Const, ExprId, ExprKind, FieldInit, FieldPattern, FormatPart, Ident, IfBranch, ItemKind, Let, MapEntry, MatchArm, MethodCall, Param, Path, PathSegment, PatternId, PatternKind, Stmt, StmtKind, TypeId, TypeKind};
+
+const DEPTH_LIMIT : u32 = 64;
+
+// Makro gotowe do wstawiania.
+struct Definition {
+    name       : str,
+    parameters : [str],
+    // Ciało w osobnym drzewie i jego korzeń.
+    template   : Ast,
+    body       : ExprId,
+    file       : usize,
+    start      : usize,
+    end        : usize,
+}
+
+// Ustawienia jednego kopiowania.
+struct Copy {
+    // Zostawić położenia z kopiowanego drzewa (argumenty), czy dać wszystkim `start..end`.
+    keep_spans  : bool,
+    start       : usize,
+    end         : usize,
+    // Parametry makra i korzenie odpowiadających im argumentów (w drzewie `args`).
+    parameters  : [str],
+    arguments   : [ExprId],
+    // Zmiany nazw zmiennych zadeklarowanych w ciele (higiena).
+    rename      : bool,
+    prefix      : str,
+    from_names  : [str],
+    to_names    : [str],
+    // Odwiedzone wyrażenia (przy kopiowaniu wzorca — żeby nie rozwijać makr w samych makrach).
+    visited     : [ExprId],
+}
+
+fn plain_copy() -> Copy = Copy {
+    keep_spans: true,
+    start: 0,
+    end: 0,
+    parameters: [],
+    arguments: [],
+    rename: false,
+    prefix: "",
+    from_names: [],
+    to_names: [],
+    visited: [],
+};
+
+// Rozwija wszystkie wywołania makr w programie. Błędy trafiają do `program.errors`.
+public fn expand(mut program : Loader) -> unit {
+    let mut errors : [Diagnostic] = [];
+    let mut skipped : [[ExprId]] = [];
+    let definitions : [Definition] = collect(program, errors, skipped);
+    if definitions.len() > 0 {
+        let mut counter : usize = 0;
+        for index in 0..program.modules.len() {
+            let file : usize = program.modules[index].file;
+            expand_module(program.modules[index].ast, definitions, skipped[index], file, counter, errors);
+        }
+    }
+    for error in errors {
+        program.errors.push(error.clone());
+    }
+}
+
+// ---------- zbieranie makr ----------
+
+fn collect(program : Loader, mut errors : [Diagnostic], mut skipped : [[ExprId]]) -> [Definition] {
+    let mut definitions : [Definition] = [];
+    for index in 0..program.modules.len() {
+        let mut in_macros : [ExprId] = [];
+        let file : usize = program.modules[index].file;
+        for item in program.modules[index].module.items {
+            match item.kind {
+                ItemKind::Macro(definition) => {
+                    let name : str = definition.name.name;
+                    if is_defined(definitions, name) {
+                        errors.push(diagnostic::error("E0418", file, definition.name.start, definition.name.start + name.len())
+                            .label(f"macro `{name}` is defined more than once")
+                            .help("macros are visible in the whole project, so their names must be unique"));
+                        continue;
+                    }
+                    let mut parameters : [str] = [];
+                    for parameter in definition.parameters {
+                        parameters.push(parameter.name);
+                    }
+                    let mut template : Ast = Ast::new();
+                    let mut c : Copy = plain_copy();
+                    let body : ExprId = copy_expr(program.modules[index].ast, program.modules[index].ast, template, c, definition.body);
+                    for id in c.visited {
+                        in_macros.push(id);
+                    }
+                    definitions.push(Definition {
+                        name,
+                        parameters,
+                        template,
+                        body,
+                        file,
+                        start: item.start,
+                        end: item.end,
+                    });
+                }
+                _ => {}
+            }
+        }
+        skipped.push(in_macros);
+    }
+    definitions
+}
+
+fn is_defined(definitions : [Definition], name : str) -> bool {
+    for definition in definitions {
+        if definition.name == name {
+            return true;
+        }
+    }
+    false
+}
+
+fn find(definitions : [Definition], name : str) -> usize? {
+    for index in 0..definitions.len() {
+        if definitions[index].name == name {
+            return some(index);
+        }
+    }
+    none
+}
+
+// ---------- rozwijanie ----------
+
+fn expand_module(mut ast : Ast, definitions : [Definition], skipped : [ExprId], file : usize, mut counter : usize, mut errors : [Diagnostic]) -> unit {
+    let mut skip : [bool] = [];
+    let mut depth : [u32] = [];
+    for _ in 0..ast.exprs.len() {
+        skip.push(false);
+        depth.push(0);
+    }
+    for id in skipped {
+        skip[id] = true;
+    }
+
+    let mut index : usize = 0;
+    while index < ast.exprs.len() {
+        if skip[index] {
+            index += 1;
+            continue;
+        }
+        let call : usize? = macro_call(ast, definitions, index);
+        let number : usize = call ?? {
+            index += 1;
+            continue;
+        };
+        let start : usize = ast.exprs[index].start;
+        let end : usize = ast.exprs[index].end;
+        let name : str = definitions[number].name;
+        if depth[index] >= DEPTH_LIMIT {
+            errors.push(diagnostic::error("E0418", file, start, end)
+                .label(f"macro `{name}` expands into itself more than {DEPTH_LIMIT} times")
+                .note("a macro is pasted in at compile time, so a macro that calls itself never ends"));
+            index += 1;
+            continue;
+        }
+        let arguments : [Argument] = call_arguments(ast, index);
+        let expected : usize = definitions[number].parameters.len();
+        if arguments.len() != expected {
+            let given : usize = arguments.len();
+            let parameters : str = join(definitions[number].parameters, ", ");
+            errors.push(diagnostic::error("E0418", file, start, end)
+                .label(f"macro `{name}` takes {expected} argument(s), but {given} were given")
+                .note(f"defined as `!makro {name}({parameters})`"));
+            index += 1;
+            continue;
+        }
+
+        // Argumenty do osobnego drzewa (kopiujemy je stamtąd tyle razy, ile razy użyto parametru).
+        let mut args : Ast = Ast::new();
+        let mut roots : [ExprId] = [];
+        for argument in arguments {
+            let mut c : Copy = plain_copy();
+            roots.push(copy_expr(ast, ast, args, c, argument.value));
+        }
+
+        counter += 1;
+        let mut c : Copy = Copy {
+            keep_spans: false,
+            start,
+            end,
+            parameters: definitions[number].parameters.clone(),
+            arguments: roots,
+            rename: true,
+            prefix: f"__makro{counter}_",
+            from_names: [],
+            to_names: [],
+            visited: [],
+        };
+        let root : ExprId = copy_expr(definitions[number].template, args, ast, c, definitions[number].body);
+        ast.exprs[index].kind = ast.exprs[root].kind.clone();
+
+        // Nowe węzły są o poziom głębiej; to samo miejsce sprawdzamy jeszcze raz
+        // (ciało może być samym wywołaniem innego makra).
+        let level : u32 = depth[index] + 1;
+        depth[index] = level;
+        while skip.len() < ast.exprs.len() {
+            skip.push(false);
+            depth.push(level);
+        }
+    }
+}
+
+// Numer makra, jeśli `index` to wywołanie `nazwa(...)` jednego z nich.
+fn macro_call(ast : Ast, definitions : [Definition], index : usize) -> usize? {
+    match ast.exprs[index].kind {
+        ExprKind::Call(callee, _) => match ast.exprs[callee].kind {
+            ExprKind::Path(path) => {
+                if path.segments.len() != 1 or path.segments[0].generics.len() > 0 {
+                    return none;
+                }
+                find(definitions, path.segments[0].name.name)
+            }
+            _ => none,
+        },
+        _ => none,
+    }
+}
+
+fn call_arguments(ast : Ast, index : usize) -> [Argument] = match ast.exprs[index].kind {
+    ExprKind::Call(_, arguments) => arguments.clone(),
+    _ => [],
+};
+
+fn join(parts : [str], separator : str) -> str {
+    let mut text : str = "";
+    for index in 0..parts.len() {
+        if index > 0 {
+            text = f"{text}{separator}";
+        }
+        text = f"{text}{parts[index]}";
+    }
+    text
+}
+
+// ---------- kopiowanie drzewa ----------
+//
+// `src` — drzewo, z którego kopiujemy; `args` — drzewo z argumentami makra (dla parametrów);
+// `dst` — drzewo docelowe. `src` i `args` mogą być tym samym drzewem, `dst` zawsze jest inne.
+
+fn position(c : Copy, original : usize) -> usize = if c.keep_spans { original } else { c.start };
+
+fn end_position(c : Copy, original : usize) -> usize = if c.keep_spans { original } else { c.end };
+
+fn copy_ident(c : Copy, ident : Ident) -> Ident = Ident { name: ident.name, start: position(c, ident.start) };
+
+// Nazwa zmiennej po zmianie (higiena) — albo ta sama.
+fn renamed(c : Copy, name : str) -> str {
+    for index in 0..c.from_names.len() {
+        if c.from_names[index] == name {
+            return c.to_names[index];
+        }
+    }
+    name
+}
+
+// Zmienna zadeklarowana w ciele makra dostaje nową nazwę.
+fn declare(mut c : Copy, name : str) -> str {
+    if not c.rename or name == "self" {
+        return name;
+    }
+    for index in 0..c.from_names.len() {
+        if c.from_names[index] == name {
+            return c.to_names[index];
+        }
+    }
+    let new_name : str = f"{c.prefix}{name}";
+    c.from_names.push(name);
+    c.to_names.push(new_name);
+    new_name
+}
+
+// Numer parametru makra o tej nazwie.
+fn parameter_index(c : Copy, name : str) -> usize? {
+    for index in 0..c.parameters.len() {
+        if c.parameters[index] == name {
+            return some(index);
+        }
+    }
+    none
+}
+
+fn copy_path(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, path : Path) -> Path {
+    let mut segments : [PathSegment] = [];
+    for segment in path.segments {
+        let mut generics : [TypeId] = [];
+        for generic in segment.generics {
+            generics.push(copy_type(src, args, dst, c, generic));
+        }
+        segments.push(PathSegment { name: copy_ident(c, segment.name), generics });
+    }
+    if c.rename and segments.len() == 1 {
+        segments[0].name.name = renamed(c, segments[0].name.name);
+    }
+    Path { segments, start: position(c, path.start), end: end_position(c, path.end) }
+}
+
+// Ścieżka jednej nazwy (`x`), bez argumentów generycznych.
+fn single_name(path : Path) -> str? {
+    if path.segments.len() == 1 and path.segments[0].generics.len() == 0 {
+        return some(path.segments[0].name.name);
+    }
+    none
+}
+
+fn copy_expr(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, id : ExprId) -> ExprId {
+    c.visited.push(id);
+    let start : usize = position(c, src.exprs[id].start);
+    let end : usize = end_position(c, src.exprs[id].end);
+    let kind : ExprKind = match src.exprs[id].kind {
+        ExprKind::Path(path) => {
+            // Parametr makra: kopia kodu argumentu (z jego położeniem).
+            match single_name(path) {
+                some(name) => match parameter_index(c, name) {
+                    some(number) => {
+                        let mut plain : Copy = plain_copy();
+                        return copy_expr(args, args, dst, plain, c.arguments[number]);
+                    }
+                    none => {}
+                },
+                none => {}
+            }
+            ExprKind::Path(copy_path(src, args, dst, c, path))
+        }
+        ExprKind::Format(parts) => {
+            let mut copied : [FormatPart] = [];
+            for part in parts {
+                match part {
+                    FormatPart::Text(text) => copied.push(FormatPart::Text(text)),
+                    FormatPart::Value(value) => copied.push(FormatPart::Value(copy_expr(src, args, dst, c, value))),
+                }
+            }
+            ExprKind::Format(copied)
+        }
+        ExprKind::Tuple(elements) => ExprKind::Tuple(copy_exprs(src, args, dst, c, elements)),
+        ExprKind::Array(elements) => ExprKind::Array(copy_exprs(src, args, dst, c, elements)),
+        ExprKind::ArrayRepeat(value, count) => {
+            let value_copy : ExprId = copy_expr(src, args, dst, c, value);
+            ExprKind::ArrayRepeat(value_copy, copy_expr(src, args, dst, c, count))
+        }
+        ExprKind::Map(entries) => {
+            let mut copied : [MapEntry] = [];
+            for entry in entries {
+                let key : ExprId = copy_expr(src, args, dst, c, entry.key);
+                copied.push(MapEntry { key, value: copy_expr(src, args, dst, c, entry.value) });
+            }
+            ExprKind::Map(copied)
+        }
+        ExprKind::StructLiteral(path, fields, base) => {
+            let path_copy : Path = copy_path(src, args, dst, c, path);
+            let mut copied : [FieldInit] = [];
+            for field in fields {
+                let value : ExprId? = match field.value {
+                    some(value) => some(copy_expr(src, args, dst, c, value)),
+                    // Skrót `Point { x }` to `x: x` — `x` mogło zmienić nazwę albo być parametrem.
+                    none => some(shorthand_value(src, args, dst, c, field.name)),
+                };
+                copied.push(FieldInit { name: copy_ident(c, field.name), value });
+            }
+            let base_copy : ExprId? = match base {
+                some(base_value) => some(copy_expr(src, args, dst, c, base_value)),
+                none => none,
+            };
+            ExprKind::StructLiteral(path_copy, copied, base_copy)
+        }
+        ExprKind::Block(block) => ExprKind::Block(copy_block(src, args, dst, c, block)),
+        ExprKind::Unary(op, operand) => ExprKind::Unary(op, copy_expr(src, args, dst, c, operand)),
+        ExprKind::Binary(op, left, right) => {
+            let left_copy : ExprId = copy_expr(src, args, dst, c, left);
+            ExprKind::Binary(op, left_copy, copy_expr(src, args, dst, c, right))
+        }
+        ExprKind::Range(low, high, inclusive) => {
+            let low_copy : ExprId = copy_expr(src, args, dst, c, low);
+            ExprKind::Range(low_copy, copy_expr(src, args, dst, c, high), inclusive)
+        }
+        ExprKind::Cast(value, ty) => {
+            let value_copy : ExprId = copy_expr(src, args, dst, c, value);
+            ExprKind::Cast(value_copy, copy_type(src, args, dst, c, ty))
+        }
+        ExprKind::Call(callee, arguments) => {
+            let callee_copy : ExprId = copy_expr(src, args, dst, c, callee);
+            ExprKind::Call(callee_copy, copy_arguments(src, args, dst, c, arguments))
+        }
+        ExprKind::MethodCall(call) => {
+            let receiver : ExprId = copy_expr(src, args, dst, c, call.receiver);
+            let mut generics : [TypeId] = [];
+            for generic in call.generics {
+                generics.push(copy_type(src, args, dst, c, generic));
+            }
+            ExprKind::MethodCall(MethodCall {
+                receiver,
+                method: copy_ident(c, call.method),
+                generics,
+                arguments: copy_arguments(src, args, dst, c, call.arguments),
+                optional: call.optional,
+            })
+        }
+        ExprKind::Field(object, name, optional) => ExprKind::Field(copy_expr(src, args, dst, c, object), copy_ident(c, name), optional),
+        ExprKind::TupleField(object, number) => ExprKind::TupleField(copy_expr(src, args, dst, c, object), number),
+        ExprKind::Index(object, index) => {
+            let object_copy : ExprId = copy_expr(src, args, dst, c, object);
+            ExprKind::Index(object_copy, copy_expr(src, args, dst, c, index))
+        }
+        ExprKind::Try(value) => ExprKind::Try(copy_expr(src, args, dst, c, value)),
+        ExprKind::Await(value) => ExprKind::Await(copy_expr(src, args, dst, c, value)),
+        ExprKind::If(branches, otherwise) => {
+            let mut copied : [IfBranch] = [];
+            for branch in branches {
+                let condition : ExprId = copy_expr(src, args, dst, c, branch.condition);
+                copied.push(IfBranch { condition, body: copy_block(src, args, dst, c, branch.body) });
+            }
+            let else_copy : BlockId? = match otherwise {
+                some(block) => some(copy_block(src, args, dst, c, block)),
+                none => none,
+            };
+            ExprKind::If(copied, else_copy)
+        }
+        ExprKind::Match(scrutinee, arms) => {
+            let scrutinee_copy : ExprId = copy_expr(src, args, dst, c, scrutinee);
+            let mut copied : [MatchArm] = [];
+            for arm in arms {
+                let pattern : PatternId = copy_pattern(src, args, dst, c, arm.pattern);
+                let guard : ExprId? = match arm.guard {
+                    some(condition) => some(copy_expr(src, args, dst, c, condition)),
+                    none => none,
+                };
+                copied.push(MatchArm { pattern, guard, body: copy_expr(src, args, dst, c, arm.body) });
+            }
+            ExprKind::Match(scrutinee_copy, copied)
+        }
+        ExprKind::For(pattern, iterable, body) => {
+            let iterable_copy : ExprId = copy_expr(src, args, dst, c, iterable);
+            let pattern_copy : PatternId = copy_pattern(src, args, dst, c, pattern);
+            ExprKind::For(pattern_copy, iterable_copy, copy_block(src, args, dst, c, body))
+        }
+        ExprKind::While(condition, body) => {
+            let condition_copy : ExprId = copy_expr(src, args, dst, c, condition);
+            ExprKind::While(condition_copy, copy_block(src, args, dst, c, body))
+        }
+        ExprKind::Closure(parameters, returns, body) => {
+            let mut copied : [Param] = [];
+            for parameter in parameters {
+                copied.push(copy_param(src, args, dst, c, parameter));
+            }
+            let returns_copy : TypeId? = match returns {
+                some(ty) => some(copy_type(src, args, dst, c, ty)),
+                none => none,
+            };
+            ExprKind::Closure(copied, returns_copy, copy_expr(src, args, dst, c, body))
+        }
+        ExprKind::Return(value) => match value {
+            some(inner) => ExprKind::Return(some(copy_expr(src, args, dst, c, inner))),
+            none => ExprKind::Return(none),
+        },
+        ExprKind::Fail(value) => ExprKind::Fail(copy_expr(src, args, dst, c, value)),
+        ExprKind::Unsafe(block) => ExprKind::Unsafe(copy_block(src, args, dst, c, block)),
+        ExprKind::Region(name, block) => ExprKind::Region(copy_ident(c, name), copy_block(src, args, dst, c, block)),
+        ExprKind::Asm(text, at) => ExprKind::Asm(text, if c.keep_spans { at } else { c.start }),
+        // Literały, `break`, `continue`: bez dzieci.
+        _ => src.exprs[id].kind.clone(),
+    };
+    dst.add_expr(kind, start, end)
+}
+
+fn copy_exprs(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, ids : [ExprId]) -> [ExprId] {
+    let mut copied : [ExprId] = [];
+    for id in ids {
+        copied.push(copy_expr(src, args, dst, c, id));
+    }
+    copied
+}
+
+fn copy_arguments(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, arguments : [Argument]) -> [Argument] {
+    let mut copied : [Argument] = [];
+    for argument in arguments {
+        let name : Ident? = match argument.name {
+            some(ident) => some(copy_ident(c, ident)),
+            none => none,
+        };
+        copied.push(Argument { name, value: copy_expr(src, args, dst, c, argument.value) });
+    }
+    copied
+}
+
+// Wartość skrótu `Point { x }`: parametr makra, zmieniona nazwa albo samo `x`.
+fn shorthand_value(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, name : Ident) -> ExprId {
+    match parameter_index(c, name.name) {
+        some(number) => {
+            let mut plain : Copy = plain_copy();
+            return copy_expr(args, args, dst, plain, c.arguments[number]);
+        }
+        none => {}
+    }
+    let at : usize = position(c, name.start);
+    let segment : PathSegment = PathSegment { name: Ident { name: renamed(c, name.name), start: at }, generics: [] };
+    let path : Path = Path { segments: [segment], start: at, end: at + name.name.len() };
+    dst.add_expr(ExprKind::Path(path), at, end_position(c, at + name.name.len()))
+}
+
+fn copy_param(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, parameter : Param) -> Param {
+    let ty : TypeId? = match parameter.ty {
+        some(t) => some(copy_type(src, args, dst, c, t)),
+        none => none,
+    };
+    let default : ExprId? = match parameter.default {
+        some(value) => some(copy_expr(src, args, dst, c, value)),
+        none => none,
+    };
+    Param {
+        pattern: copy_pattern(src, args, dst, c, parameter.pattern),
+        mode: parameter.mode,
+        ty,
+        default,
+        start: position(c, parameter.start),
+        end: end_position(c, parameter.end),
+    }
+}
+
+fn copy_block(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, id : BlockId) -> BlockId {
+    let mut statements : [Stmt] = [];
+    for statement in src.blocks[id].statements {
+        statements.push(copy_statement(src, args, dst, c, statement));
+    }
+    let tail : ExprId? = match src.blocks[id].tail {
+        some(value) => some(copy_expr(src, args, dst, c, value)),
+        none => none,
+    };
+    let start : usize = position(c, src.blocks[id].start);
+    let end : usize = end_position(c, src.blocks[id].end);
+    dst.add_block(Block { statements, tail, start, end })
+}
+
+fn copy_statement(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, statement : Stmt) -> Stmt {
+    let kind : StmtKind = match statement.kind {
+        StmtKind::Let(binding) => {
+            // Najpierw wartość: w `let x = x + 1;` prawe `x` to jeszcze zmienna wywołującego.
+            let value : ExprId = copy_expr(src, args, dst, c, binding.value);
+            let ty : TypeId? = match binding.ty {
+                some(t) => some(copy_type(src, args, dst, c, t)),
+                none => none,
+            };
+            let pattern : PatternId = copy_pattern(src, args, dst, c, binding.pattern);
+            StmtKind::Let(Let { mutable: binding.mutable, pattern, ty, value })
+        }
+        StmtKind::Const(constant) => {
+            let ty : TypeId? = match constant.ty {
+                some(t) => some(copy_type(src, args, dst, c, t)),
+                none => none,
+            };
+            let value : ExprId = copy_expr(src, args, dst, c, constant.value);
+            StmtKind::Const(Const { name: copy_ident(c, constant.name), ty, value })
+        }
+        StmtKind::Assign(target, op, value) => {
+            let target_copy : ExprId = copy_expr(src, args, dst, c, target);
+            StmtKind::Assign(target_copy, op, copy_expr(src, args, dst, c, value))
+        }
+        StmtKind::Expr(value) => StmtKind::Expr(copy_expr(src, args, dst, c, value)),
+        StmtKind::Free(name) => StmtKind::Free(free_target(args, c, name)),
+    };
+    Stmt { kind, start: position(c, statement.start), end: end_position(c, statement.end) }
+}
+
+// `free x;` w makrze: parametr zastąpiony nazwą zmiennej podanej jako argument.
+fn free_target(args : Ast, c : Copy, name : Ident) -> Ident {
+    match parameter_index(c, name.name) {
+        some(number) => match args.exprs[c.arguments[number]].kind {
+            ExprKind::Path(path) => match single_name(path) {
+                some(argument) => return Ident { name: argument, start: path.start },
+                none => {}
+            },
+            _ => {}
+        },
+        none => {}
+    }
+    Ident { name: renamed(c, name.name), start: position(c, name.start) }
+}
+
+fn copy_pattern(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, id : PatternId) -> PatternId {
+    let start : usize = position(c, src.patterns[id].start);
+    let end : usize = end_position(c, src.patterns[id].end);
+    let kind : PatternKind = match src.patterns[id].kind {
+        PatternKind::Binding(name, mutable) => {
+            let new_name : str = declare(c, name.name);
+            PatternKind::Binding(Ident { name: new_name, start: position(c, name.start) }, mutable)
+        }
+        PatternKind::Literal(value) => PatternKind::Literal(copy_expr(src, args, dst, c, value)),
+        PatternKind::Range(low, high, inclusive) => {
+            let low_copy : ExprId = copy_expr(src, args, dst, c, low);
+            PatternKind::Range(low_copy, copy_expr(src, args, dst, c, high), inclusive)
+        }
+        PatternKind::Tuple(elements) => PatternKind::Tuple(copy_patterns(src, args, dst, c, elements)),
+        PatternKind::TupleStruct(path, elements) => {
+            let path_copy : Path = copy_type_path(src, args, dst, c, path);
+            PatternKind::TupleStruct(path_copy, copy_patterns(src, args, dst, c, elements))
+        }
+        PatternKind::Struct(path, fields, rest) => {
+            let path_copy : Path = copy_type_path(src, args, dst, c, path);
+            let mut copied : [FieldPattern] = [];
+            for field in fields {
+                let pattern : PatternId? = match field.pattern {
+                    some(inner) => some(copy_pattern(src, args, dst, c, inner)),
+                    // Skrót `Point { x }` deklaruje `x` — przy zmianie nazwy potrzebny jest pełny wzorzec.
+                    none => {
+                        let new_name : str = declare(c, field.name.name);
+                        if new_name == field.name.name {
+                            none
+                        } else {
+                            let binding : PatternKind = PatternKind::Binding(Ident { name: new_name, start: position(c, field.name.start) }, false);
+                            some(dst.add_pattern(binding, start, end))
+                        }
+                    }
+                };
+                copied.push(FieldPattern { name: copy_ident(c, field.name), pattern });
+            }
+            PatternKind::Struct(path_copy, copied, rest)
+        }
+        PatternKind::Path(path) => PatternKind::Path(copy_type_path(src, args, dst, c, path)),
+        PatternKind::Or(alternatives) => PatternKind::Or(copy_patterns(src, args, dst, c, alternatives)),
+        PatternKind::Wildcard => PatternKind::Wildcard,
+    };
+    dst.add_pattern(kind, start, end)
+}
+
+fn copy_patterns(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, ids : [PatternId]) -> [PatternId] {
+    let mut copied : [PatternId] = [];
+    for id in ids {
+        copied.push(copy_pattern(src, args, dst, c, id));
+    }
+    copied
+}
+
+// Ścieżka typu albo wariantu (`Shape::Circle`) — bez zmiany nazw zmiennych.
+fn copy_type_path(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, path : Path) -> Path {
+    let rename : bool = c.rename;
+    c.rename = false;
+    let copied : Path = copy_path(src, args, dst, c, path);
+    c.rename = rename;
+    copied
+}
+
+fn copy_type(src : Ast, args : Ast, mut dst : Ast, mut c : Copy, id : TypeId) -> TypeId {
+    let start : usize = position(c, src.types[id].start);
+    let end : usize = end_position(c, src.types[id].end);
+    let kind : TypeKind = match src.types[id].kind {
+        TypeKind::Path(path) => TypeKind::Path(copy_type_path(src, args, dst, c, path)),
+        TypeKind::Array(element, length) => {
+            let element_copy : TypeId = copy_type(src, args, dst, c, element);
+            let length_copy : ExprId? = match length {
+                some(value) => some(copy_expr(src, args, dst, c, value)),
+                none => none,
+            };
+            TypeKind::Array(element_copy, length_copy)
+        }
+        TypeKind::Tuple(elements) => {
+            let mut copied : [TypeId] = [];
+            for element in elements {
+                copied.push(copy_type(src, args, dst, c, element));
+            }
+            TypeKind::Tuple(copied)
+        }
+        TypeKind::Function(parameters, returns) => {
+            let mut copied : [TypeId] = [];
+            for parameter in parameters {
+                copied.push(copy_type(src, args, dst, c, parameter));
+            }
+            TypeKind::Function(copied, copy_type(src, args, dst, c, returns))
+        }
+        TypeKind::Optional(inner) => TypeKind::Optional(copy_type(src, args, dst, c, inner)),
+        TypeKind::Pointer(inner) => TypeKind::Pointer(copy_type(src, args, dst, c, inner)),
+        TypeKind::Async(result, error) => {
+            let result_copy : TypeId = copy_type(src, args, dst, c, result);
+            let error_copy : TypeId? = match error {
+                some(e) => some(copy_type(src, args, dst, c, e)),
+                none => none,
+            };
+            TypeKind::Async(result_copy, error_copy)
+        }
+    };
+    dst.add_type(kind, start, end)
+}

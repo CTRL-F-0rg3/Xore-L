@@ -1,0 +1,357 @@
+// Sprawdzanie konstrukcji niskiego poziomu: `unsafe { }`, wskaźniki `*T`, `region { }`, `free x;`,
+// wstawki `fasm { }` oraz zadania `async` (`await`).
+//
+// Zasady:
+// - wskaźnik można utworzyć i przekazać wszędzie (`adres as *u32`), ale odczyt i zapis przez niego
+//   (`p[i]`, `p.read()`, `p.write(v)`) tylko w `unsafe { }`, w alokatorze i w `fasm`,
+// - `region nazwa { }` zapamiętuje zmienne spoza regionu, które zmienia jego wnętrze — generator
+//   kopiuje je na końcu ze sterty regionu do zwykłej pamięci,
+// - `free x;` działa jak przeniesienie wartości „do nikąd”: po nim `x` nie wolno użyć (E0413).
+
+use crate::diagnostics::diagnostic::{Diagnostic, Span};
+use crate::loader::loader::Loader;
+use crate::sema::analyzer;
+use crate::sema::analyzer::Analyzer;
+use crate::sema::check;
+use crate::sema::check::{Checker, add, error_at, error_expr, ident_span, span_of, type_of};
+use crate::sema::expressions;
+use crate::sema::hir;
+use crate::sema::hir::{AsmCode, BlockId, ExprId, ExprKind, LocalId, Ownership, Place, PlaceId, PlaceKind, Stmt};
+use crate::sema::types;
+use crate::sema::types::{TypeKind, TypeId};
+use crate::syntax::ast;
+use crate::syntax::ast::{Ast, Ident};
+use crate::sema::asm;
+use crate::text::chars;
+
+// ---------- unsafe ----------
+
+public fn check_unsafe(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, block : ast::BlockId, expected : TypeId?, at : Span) -> ExprId {
+    c.unsafe_depth += 1;
+    let checked : BlockId = check::check_block(c, a, program, tree, block, expected);
+    c.unsafe_depth -= 1;
+    let ty : TypeId = a.hir.blocks[checked].ty;
+    add(a, ExprKind::Unsafe(checked), ty, at)
+}
+
+// Odczyt/zapis przez wskaźnik poza `unsafe` — błąd E0416.
+public fn require_unsafe(c : Checker, mut a : Analyzer, at : Span, what : str) -> unit {
+    if c.unsafe_depth > 0 {
+        return;
+    }
+    analyzer::report(
+        a,
+        error_at("E0416", at)
+            .label(f"{what} needs an `unsafe` block")
+            .note("the compiler cannot check where a raw pointer points")
+            .suggestion("wrap it in:", "unsafe { ... }"),
+    );
+}
+
+// ---------- wskaźniki ----------
+
+// Typ wskazywany przez `*T`; `T` nie może zawierać list (ich pamięcią zarządza kompilator).
+fn pointer_target(c : Checker, mut a : Analyzer, pointer : TypeId, at : Span) -> TypeId {
+    let target : TypeId = types::pointer_target(a.types, pointer) ?? types::ERROR;
+    if analyzer::is_owned(a, target) {
+        let name : str = analyzer::type_name(a, target);
+        analyzer::report(
+            a,
+            error_at("E0409", at)
+                .label(f"pointers to `{name}` are not supported: it owns memory (lists)")
+                .help("point at plain values: numbers, structs of numbers, other pointers"),
+        );
+        return types::ERROR;
+    }
+    target
+}
+
+// `p[i]` dla wskaźnika.
+public fn check_pointer_index(c : Checker, mut a : Analyzer, pointer : ExprId, index : ExprId, at : Span) -> ExprId {
+    require_unsafe(c, a, at, "reading through a pointer");
+    let target : TypeId = pointer_target(c, a, type_of(a, pointer), at);
+    add(a, ExprKind::PointerIndex(pointer, index), target, at)
+}
+
+// Miejsce `p[i] = v`.
+public fn pointer_place(c : Checker, mut a : Analyzer, pointer : ExprId, index : ExprId, at : Span) -> PlaceId {
+    require_unsafe(c, a, at, "writing through a pointer");
+    let target : TypeId = pointer_target(c, a, type_of(a, pointer), at);
+    hir::add_place(a.hir, Place { kind: PlaceKind::Pointer(pointer, index), ty: target })
+}
+
+// `p.read()` i `p.write(v)` — dostęp `volatile` (rejestry urządzeń).
+public fn check_pointer_method(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, pointer : ExprId, method : Ident, arguments : [ast::Argument], at : Span) -> ExprId {
+    let target : TypeId = pointer_target(c, a, type_of(a, pointer), at);
+    if method.name == "read" and arguments.len() == 0 {
+        require_unsafe(c, a, at, "reading through a pointer");
+        return add(a, ExprKind::PointerRead(pointer), target, at);
+    }
+    if method.name == "write" and arguments.len() == 1 {
+        require_unsafe(c, a, at, "writing through a pointer");
+        let value : ExprId = check::check_expected(c, a, program, tree, arguments[0].value, target);
+        return add(a, ExprKind::PointerWrite(pointer, value), types::UNIT, at);
+    }
+    analyzer::report(
+        a,
+        error_at("E0308", ident_span(c, method))
+            .label(f"pointers have no method `{method.name}` with {arguments.len()} argument(s)")
+            .note("pointer methods: `read()`, `write(value)`; indexing: `p[i]`"),
+    );
+    error_expr(a, at)
+}
+
+// Czy `as` między tymi typami to konwersja wskaźnika (adres ↔ wskaźnik, wskaźnik ↔ wskaźnik)?
+public fn is_pointer_cast(a : Analyzer, from : TypeId, to : TypeId) -> bool {
+    let from_pointer : bool = is_pointer(a, from);
+    let to_pointer : bool = is_pointer(a, to);
+    (from_pointer and to_pointer) or (from_pointer and is_address(to)) or (is_address(from) and to_pointer)
+}
+
+public fn is_pointer(a : Analyzer, ty : TypeId) -> bool = match a.types.kinds[ty] {
+    TypeKind::Pointer(_) => true,
+    _ => false,
+};
+
+// Liczby, które mieszczą adres (64 bity).
+fn is_address(ty : TypeId) -> bool = ty == types::USIZE or ty == types::ISIZE;
+
+// ---------- free ----------
+
+public fn check_free(mut c : Checker, mut a : Analyzer, name : Ident) -> Stmt {
+    let at : Span = ident_span(c, name);
+    let local : LocalId = check::lookup_local(c, name.name) ?? {
+        expressions::report_unknown_value(c, a, name);
+        return Stmt::Expr(error_expr(a, at));
+    };
+    let reason : str? = match c.locals[local].ownership {
+        Ownership::Owned => none,
+        Ownership::Borrowed => some("it is borrowed: its owner frees it"),
+        Ownership::MutBorrowed => some("it is a `mut` parameter: the caller owns the value"),
+        Ownership::Temporary => some("it is a temporary value"),
+    };
+    match reason {
+        some(text) => {
+            analyzer::report(
+                a,
+                error_at("E0421", at)
+                    .label(f"cannot free `{name.name}`")
+                    .note(text)
+                    .help("`free` works on variables declared with `let` or taken as `own`"),
+            );
+        }
+        none => {}
+    }
+    Stmt::Free(local, at)
+}
+
+// ---------- region ----------
+
+public fn check_region(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, block : ast::BlockId, expected : TypeId?, at : Span) -> ExprId {
+    a.uses_regions = true;
+    let start : usize = c.locals.len();
+    let saved_start : usize? = c.region_start;
+    let saved_mutations : usize = c.region_mutations.len();
+    c.region_start = some(start);
+    let checked : BlockId = check::check_block(c, a, program, tree, block, expected);
+    c.region_start = saved_start;
+
+    // Zmienne spoza regionu (numer < `start`), które region zmienił i które mają pamięć na stercie.
+    let mut copy_back : [LocalId] = [];
+    for index in saved_mutations..c.region_mutations.len() {
+        let local : LocalId = c.region_mutations[index];
+        if local >= start or not analyzer::is_owned(a, c.locals[local].ty) {
+            continue;
+        }
+        let mut seen : bool = false;
+        for existing in copy_back {
+            if existing == local {
+                seen = true;
+            }
+        }
+        if not seen {
+            copy_back.push(local);
+        }
+    }
+    // Wpisy zostają: zewnętrzny region (jeśli jest) też musi skopiować te zmienne.
+    let ty : TypeId = a.hir.blocks[checked].ty;
+    add(a, ExprKind::Region(checked, copy_back), ty, at)
+}
+
+// Zmiana zmiennej `local` (przypisanie, `push`, argument `mut`): w regionie zapamiętujemy ją.
+public fn note_mutation(mut c : Checker, local : LocalId) -> unit {
+    match c.region_start {
+        some(_) => c.region_mutations.push(local),
+        none => {}
+    }
+}
+
+// ---------- await ----------
+
+public fn check_await(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, inner : ast::ExprId, at : Span) -> ExprId {
+    a.uses_async = true;
+    let task : ExprId = expressions::check_expr(c, a, program, tree, inner, none);
+    let ty : TypeId = type_of(a, task);
+    if ty == types::ERROR {
+        return error_expr(a, at);
+    }
+    let result : TypeId = types::task_result(a.types, ty) ?? {
+        let name : str = analyzer::type_name(a, ty);
+        analyzer::report(
+            a,
+            error_at("E0300", span_of(a, task))
+                .label(f"`await` needs a task (`async T`), found `{name}`")
+                .note("a task comes from calling an `async fn`"),
+        );
+        return error_expr(a, at);
+    };
+    add(a, ExprKind::Await(task), result, at)
+}
+
+// ---------- fasm w funkcji ----------
+
+// Zmienna użyta w bloku jako `{nazwa}`.
+struct Operand {
+    local  : LocalId,
+    // zmienna `mut` jest wejściem i wyjściem; zwykła — tylko wejściem
+    output : bool,
+}
+
+public fn check_asm(mut c : Checker, mut a : Analyzer, text : str, text_start : usize, at : Span) -> ExprId {
+    let source : str = asm::expand_instructions(a.options.asm_instructions, text);
+    let expanded : bool = source != text;
+
+    // 1. operandy `{nazwa}` (każda zmienna raz, w kolejności pierwszego użycia)
+    let mut operands : [Operand] = [];
+    let mut position : usize = 0;
+    while position < source.len() {
+        if source[position] != '{' as u8 {
+            position += 1;
+            continue;
+        }
+        let name_end : usize = name_end(source, position + 1);
+        if name_end == position + 1 or name_end >= source.len() or source[name_end] != '}' as u8 {
+            position += 1; // np. maska AVX-512 `{k1}` — zostawiamy asemblerowi
+            continue;
+        }
+        let name : str = source[position + 1..name_end];
+        let name_at : Span = if expanded { at } else { check::span(c, text_start + position, text_start + name_end + 1) };
+        let found : LocalId? = check::lookup_local(c, name);
+        let is_mask : bool = name.len() == 2 and name[0] == 'k' as u8 and chars::is_ascii_digit(name[1] as char);
+        match found {
+            some(local) => {
+                let ty : TypeId = c.locals[local].ty;
+                if not is_register_type(a, ty) {
+                    let type_text : str = analyzer::type_name(a, ty);
+                    analyzer::report(
+                        a,
+                        error_at("E0420", name_at)
+                            .label(f"`{name}` is `{type_text}`, which does not fit in a register")
+                            .note("`fasm` operands must be integers, `bool`, `char` or pointers"),
+                    );
+                }
+                let mut known : bool = false;
+                for operand in operands {
+                    if operand.local == local {
+                        known = true;
+                    }
+                }
+                if not known {
+                    operands.push(Operand { local, output: c.locals[local].mutable });
+                    if c.locals[local].mutable {
+                        note_mutation(c, local);
+                    }
+                }
+            }
+            none => {
+                if not is_mask {
+                    let mut error : Diagnostic = error_at("E0420", name_at).label(f"cannot find `{name}` in this scope");
+                    match analyzer::most_similar(name, check::visible_local_names(c)) {
+                        some(similar) => { error = error.suggestion("a variable with a similar name exists:", similar); }
+                        none => {}
+                    }
+                    analyzer::report(a, error);
+                }
+            }
+        }
+        position = name_end + 1;
+    }
+
+    // 2. numery operandów: najpierw wyjścia, potem wejścia związane z wyjściami, potem zwykłe wejścia
+    let mut outputs : [LocalId] = [];
+    let mut inputs : [LocalId] = [];
+    for operand in operands {
+        if operand.output {
+            outputs.push(operand.local);
+        } else {
+            inputs.push(operand.local);
+        }
+    }
+    let mut numbers_of : [LocalId] = [];
+    let mut numbers : [usize] = [];
+    for index in 0..outputs.len() {
+        numbers_of.push(outputs[index]);
+        numbers.push(index);
+    }
+    for index in 0..inputs.len() {
+        numbers_of.push(inputs[index]);
+        numbers.push(2 * outputs.len() + index);
+    }
+
+    // 3. kod dla LLVM i lista zmienianych rejestrów
+    let template : str = asm::template(source, c, numbers_of, numbers);
+    let mut constraints : [str] = [];
+    for _ in outputs {
+        constraints.push("=r");
+    }
+    for index in 0..outputs.len() {
+        constraints.push(f"{index}");
+    }
+    for _ in inputs {
+        constraints.push("r");
+    }
+    for register in asm::clobbered_registers(source, a.options.asm_registers) {
+        constraints.push(f"~\{{register}\}");
+    }
+    constraints.push("~\{memory\}");
+    constraints.push("~\{dirflag\}");
+    constraints.push("~\{fpsr\}");
+    constraints.push("~\{flags\}");
+
+    let mut input_values : [ExprId] = [];
+    for local in outputs {
+        input_values.push(add(a, ExprKind::Local(local), c.locals[local].ty, at));
+    }
+    for local in inputs {
+        input_values.push(add(a, ExprKind::Local(local), c.locals[local].ty, at));
+    }
+    let mut output_places : [PlaceId] = [];
+    for local in outputs {
+        output_places.push(hir::add_place(a.hir, Place { kind: PlaceKind::Local(local), ty: c.locals[local].ty }));
+    }
+    let code : AsmCode = AsmCode {
+        template,
+        constraints: asm::join(constraints, ","),
+        inputs: input_values,
+        outputs: output_places,
+    };
+    add(a, ExprKind::Asm(code), types::UNIT, at)
+}
+
+fn name_end(text : str, start : usize) -> usize {
+    let mut end : usize = start;
+    while end < text.len() and (chars::is_identifier_continue(text[end] as char)) {
+        end += 1;
+    }
+    end
+}
+
+// Typy, które mieszczą się w rejestrze ogólnego przeznaczenia.
+fn is_register_type(a : Analyzer, ty : TypeId) -> bool = match a.types.kinds[ty] {
+    TypeKind::Int(bits, _) => bits <= 64,
+    TypeKind::Bool => true,
+    TypeKind::Char => true,
+    TypeKind::Pointer(_) => true,
+    TypeKind::Error => true,
+    _ => false,
+};

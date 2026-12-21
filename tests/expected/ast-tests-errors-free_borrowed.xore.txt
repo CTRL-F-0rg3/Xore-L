@@ -1,0 +1,6 @@
+$ xore ast tests/errors/free_borrowed.xore
+--- exit: 0
+--- stdout
+(fn take (list : [i32]) -> unit { (free list); })
+(fn main () -> unit { (let n : i32 5); (free n); })
+--- stderr

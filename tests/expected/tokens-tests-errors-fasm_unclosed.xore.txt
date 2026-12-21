@@ -1,0 +1,13 @@
+$ xore tokens tests/errors/fasm_unclosed.xore
+--- exit: 0
+--- stdout
+    1:1    fn
+    1:4    main
+    1:8    (
+    1:9    )
+    1:11   ->
+    1:14   unit
+    1:19   {
+    2:5    fasm"\n        mov rax, 1\n"
+    5:1    eof
+--- stderr

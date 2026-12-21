@@ -302,7 +302,7 @@ public fn while_loop(mut g : Gen, a : Analyzer, condition : ExprId, body : Block
 fn loop_body(mut g : Gen, a : Analyzer, body : BlockId, continue_to : usize, break_to : usize) -> unit {
     let scope_depth : usize = gen::scope_depth(g);
     let temporaries_depth : usize = gen::temporaries_depth(g);
-    g.loops.push(Loop { continue_to, break_to, scope_depth, temporaries_depth });
+    g.loops.push(Loop { continue_to, break_to, scope_depth, temporaries_depth, region_depth: g.regions.len() });
     let finished : usize? = gen::block(g, a, body);
     g.loops.pop();
     if gen::is_some(finished) {

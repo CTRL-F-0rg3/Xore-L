@@ -1,0 +1,11 @@
+$ xore build tests/programs/macros.xore --out-dir OUT/program-macros
+--- exit: 0
+--- stdout
+   Compiling macros
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling macros (x86_64-pc-linux-gnu)
+     Created OUT/program-macros/macros
+    Finished
+--- stderr

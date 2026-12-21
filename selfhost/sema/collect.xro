@@ -7,6 +7,7 @@ use crate::diagnostics::diagnostic::{Diagnostic, Span};
 use crate::loader::loader::{Loader, ModuleKind};
 use crate::sema::analyzer;
 use crate::sema::analyzer::{AliasInfo, Analyzer, Binding, ConstInfo, ConstState, EnumInfo, FunctionInfo, NameTable, StructInfo};
+use crate::sema::allocator;
 use crate::sema::check;
 use crate::sema::hir;
 use crate::sema::hir::{FieldDef, FunctionId, ModuleId, VariantDef};
@@ -34,7 +35,10 @@ public fn run(mut a : Analyzer, program : Loader) -> unit {
     resolve_enum_variants(a, program);
     resolve_signatures(a, program);
     check_headers_match_definitions(a);
+    allocator::check_signatures(a);
+    check_async_signatures(a);
     check_constants(a, program);
+    allocator::check_state(a, program);
     check_bodies(a, program);
     find_lang_items(a);
     if a.options.require_main {
@@ -101,6 +105,10 @@ fn register_items(mut a : Analyzer, program : Loader, module : ModuleId) -> unit
             ast::ItemKind::Trait(definition) => {
                 analyzer::unsupported(a, analyzer::ident_span(a, module, definition.name), "traits");
             }
+            ast::ItemKind::Allocator(members) => register_allocator(a, module, members, item.start),
+            ast::ItemKind::Asm(text, _) => {
+                a.asm_blocks.push(hir::AsmModule { text, module });
+            }
             // `use`, `#included` i `impl` — w kolejnych etapach.
             _ => {}
         }
@@ -136,6 +144,85 @@ fn define(mut a : Analyzer, module : ModuleId, name : Ident, binding : Binding) 
     analyzer::insert(a.modules[module].items, name.name, binding);
 }
 
+// `alocator { ... }`: stan (`let`) staje się zmiennymi globalnymi, a funkcje — zwykłymi funkcjami
+// modułu z symbolami `xore.alocator.<nazwa>`. Sprawdzenie `alloc`/`free` — w `allocator.xro`.
+fn register_allocator(mut a : Analyzer, module : ModuleId, members : [ast::Item], start : usize) -> unit {
+    let at : Span = analyzer::span_in(a, module, start, start + 8);
+    if a.allocator_seen {
+        analyzer::report(
+            a,
+            diagnostic::error("E0417", at.file, at.start, at.end)
+                .label("a program can have only one `alocator`")
+                .note("every list and string of the program comes from the same allocator"),
+        );
+        return;
+    }
+    a.allocator_seen = true;
+    a.allocator_module = some(module);
+    a.allocator_span = some(at);
+    for member in members {
+        match member.kind {
+            ast::ItemKind::Function(function) => {
+                let id : FunctionId = add_function(a, function, module, none, member.is_public);
+                a.functions[id].symbol = f"xore.alocator.{function.name.name}";
+                a.functions[id].in_allocator = true;
+                define(a, module, function.name, Binding::Function(id));
+            }
+            ast::ItemKind::Statement(statement) => {
+                match statement.kind {
+                    ast::StmtKind::Let(binding) => {
+                        a.global_info.push(analyzer::GlobalInfo { ast: binding.clone(), module, start: statement.start, end: statement.end });
+                        continue;
+                    }
+                    _ => {}
+                }
+                allocator::report_member(a, module, member.start, member.end);
+            }
+            _ => allocator::report_member(a, module, member.start, member.end),
+        }
+    }
+}
+
+// `async fn`: parametry muszą należeć do zadania (wątek działa dłużej niż wywołanie).
+fn check_async_signatures(mut a : Analyzer) -> unit {
+    for id in 0..a.functions.len() {
+        if not a.functions[id].is_async {
+            continue;
+        }
+        let at : Span = a.functions[id].span;
+        if not a.options.std_available {
+            analyzer::report(
+                a,
+                diagnostic::error("E0410", at.file, at.start, at.end)
+                    .label("`async` functions run in threads of the operating system, which `.elf`/`.bin` do not have"),
+            );
+            continue;
+        }
+        for index in 0..a.functions[id].parameters.len() {
+            let ty : TypeId = a.functions[id].parameters[index];
+            let mode : ParamMode = a.functions[id].modes[index];
+            let name : str = a.function_info[id].parameter_names[index];
+            if mode == ParamMode::Mut {
+                analyzer::report(
+                    a,
+                    diagnostic::error("E0419", at.file, at.start, at.end)
+                        .label(f"parameter `{name}` of an `async` function cannot be `mut`")
+                        .note("the task runs in another thread, after the call has already returned")
+                        .help("return the new value from the function instead"),
+                );
+            } elif mode == ParamMode::Borrow and analyzer::is_owned(a, ty) {
+                analyzer::report(
+                    a,
+                    diagnostic::error("E0419", at.file, at.start, at.end)
+                        .label(f"parameter `{name}` of an `async` function must be `own`")
+                        .note("the task keeps the value after the call returns, so it has to own it")
+                        .suggestion("take it by value:", f"own {name} : ..."),
+                );
+            }
+        }
+    }
+}
+
 // Rejestruje funkcję (bez typów — te ustala `resolve_signatures`).
 fn add_function(mut a : Analyzer, function : ast::Function, module : ModuleId, self_type : TypeId?, is_public : bool) -> FunctionId {
     let modifiers : ast::FunctionModifiers = function.modifiers;
@@ -167,6 +254,8 @@ fn add_function(mut a : Analyzer, function : ast::Function, module : ModuleId, s
         is_inline: modifiers.is_inline,
         is_pure: modifiers.is_pure,
         is_public,
+        is_async: modifiers.is_async,
+        in_allocator: false,
         span: at,
     });
     a.function_info.push(FunctionInfo {
@@ -178,9 +267,6 @@ fn add_function(mut a : Analyzer, function : ast::Function, module : ModuleId, s
         takes_self: false,
     });
 
-    if modifiers.is_async {
-        analyzer::unsupported(a, at, "`async` functions");
-    }
     if function.generics.len() > 0 {
         analyzer::unsupported(a, at, "generic functions");
     }
@@ -649,6 +735,16 @@ fn find_entry(mut a : Analyzer, program : Loader) -> unit {
         return;
     }
 
+    if a.functions[id].is_async {
+        let span : Span = a.functions[id].span;
+        analyzer::report(
+            a,
+            diagnostic::error("E0408", span.file, span.start, span.end)
+                .label("`main` cannot be `async`")
+                .help("start tasks from `main` and `await` them there"),
+        );
+        return;
+    }
     let returns : TypeId = a.functions[id].returns;
     let mut entry_return : hir::EntryReturn? = none;
     if returns == types::UNIT {

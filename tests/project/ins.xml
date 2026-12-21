@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<instructions>
+  <!-- Dwie linie zamiast jednej; operandy `{x}` działają też tutaj. -->
+  <instruction name="double_it">
+    add {value}, {value}
+  </instruction>
+  <instruction name="spin_pause">pause</instruction>
+</instructions>

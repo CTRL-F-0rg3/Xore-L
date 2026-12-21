@@ -1,0 +1,31 @@
+$ xore explain E0502
+--- exit: 0
+--- stdout
+E0502: assembler failed
+
+FASM could not assemble a `fasm { }` block written outside of functions.
+
+Erroneous code
+    fasm {
+        public start
+        start: mov rax,     ; missing operand
+    }
+
+Why this happens
+    A `fasm` block at module level is real FASM source: the compiler writes
+    it to `build/fasm/<module>.asm` and runs `fasm` on it, then links the
+    object file. The assembler's own message is shown above. `fasm` must be
+    installed and on `PATH`.
+
+How to fix
+    fasm {
+        public xore_answer
+        xore_answer:
+            mov rax, 42
+            ret
+    }
+    extern fn xore_answer() -> i64;
+
+See also
+    E0010 (unterminated `fasm` block)
+--- stderr

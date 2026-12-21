@@ -6,6 +6,7 @@ use crate::codegen::gen;
 use crate::codegen::gen::{Gen, Loop};
 use crate::codegen::glue;
 use crate::codegen::llvm;
+use crate::codegen::lowlevel;
 use crate::codegen::types;
 use crate::codegen::types::{ENUM_PAYLOAD, ENUM_TAG, LIST_CAPACITY, LIST_DATA, LIST_LENGTH, OPTIONAL_PRESENT, OPTIONAL_VALUE, STR_LENGTH, STR_POINTER};
 use crate::sema::analyzer::Analyzer;
@@ -134,15 +135,19 @@ public fn expr(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
         ExprKind::ForArray(variable, array, body) => control::for_array(g, a, variable, array, body),
         ExprKind::Break => {
             let current : Loop = g.loops[g.loops.len() - 1];
+            lowlevel::leave_regions(g, a, current.region_depth, llvm::unit_value(g.l), sema_types::UNIT);
             gen::drop_temporaries_from(g, a, current.temporaries_depth);
             gen::drop_scopes_from(g, a, current.scope_depth);
+            lowlevel::release_regions(g, current.region_depth);
             llvm::branch(g.l, current.break_to);
             none
         }
         ExprKind::Continue => {
             let current : Loop = g.loops[g.loops.len() - 1];
+            lowlevel::leave_regions(g, a, current.region_depth, llvm::unit_value(g.l), sema_types::UNIT);
             gen::drop_temporaries_from(g, a, current.temporaries_depth);
             gen::drop_scopes_from(g, a, current.scope_depth);
+            lowlevel::release_regions(g, current.region_depth);
             llvm::branch(g.l, current.continue_to);
             none
         }
@@ -172,6 +177,29 @@ public fn expr(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
             gen::assert(g, a, value, message);
             some(llvm::unit_value(g.l))
         }
+
+        // ---- niski poziom (codegen/lowlevel.xro) ----
+        // `unsafe { }` zmienia tylko sprawdzanie w analizie — w kodzie to zwykły blok.
+        ExprKind::Unsafe(block) => gen::block(g, a, block),
+        ExprKind::Region(block, copy_back) => lowlevel::region(g, a, block, copy_back, t),
+        ExprKind::Asm(code) => lowlevel::inline_asm(g, a, code),
+        ExprKind::Global(global) => some(llvm::load(g.l, gen::ty(g, a, t), lowlevel::global_value(g, a, global))),
+        ExprKind::PointerIndex(pointer, index) => {
+            let address : usize = lowlevel::pointer_element(g, a, pointer, index) ?? return none;
+            some(llvm::load(g.l, gen::ty(g, a, t), address))
+        }
+        ExprKind::PointerRead(pointer) => {
+            let address : usize = expr(g, a, pointer) ?? return none;
+            some(llvm::volatile_load(g.l, gen::ty(g, a, t), address))
+        }
+        ExprKind::PointerWrite(pointer, value) => {
+            let address : usize = expr(g, a, pointer) ?? return none;
+            let written : usize = expr(g, a, value) ?? return none;
+            llvm::volatile_store(g.l, written, address);
+            some(llvm::unit_value(g.l))
+        }
+        ExprKind::Spawn(function, arguments) => lowlevel::spawn(g, a, function, arguments, t),
+        ExprKind::Await(task) => lowlevel::await_task(g, a, task, t),
     }
 }
 
@@ -585,6 +613,17 @@ fn cast(g : Gen, a : Analyzer, value : usize, from : TypeId, to : TypeId) -> usi
         return value;
     }
     let target : usize = gen::ty(g, a, to);
+    // Wskaźniki: adres jako liczba (`p as usize`) i z powrotem (`adres as *T`).
+    let to_pointer : bool = sema_types::is_pointer(a.types, to);
+    if sema_types::is_pointer(a.types, from) {
+        if to_pointer {
+            return value;
+        }
+        return llvm::int_cast(g.l, llvm::pointer_to_int(g.l, value), target, false);
+    }
+    if to_pointer {
+        return llvm::int_to_pointer(g.l, llvm::int_cast(g.l, value, llvm::int_type(g.l, 64), false));
+    }
     match a.types.kinds[from] {
         TypeKind::Int(_, from_signed) => match a.types.kinds[to] {
             TypeKind::Float(_) => {
@@ -645,7 +684,7 @@ public fn count_loop_begin(mut g : Gen, count : u64, name : str) -> CountLoop {
     llvm::position_at_end(g.l, body_block);
     let scope_depth : usize = gen::scope_depth(g);
     let temporaries_depth : usize = gen::temporaries_depth(g);
-    g.loops.push(Loop { continue_to: next_block, break_to: end_block, scope_depth, temporaries_depth });
+    g.loops.push(Loop { continue_to: next_block, break_to: end_block, scope_depth, temporaries_depth, region_depth: g.regions.len() });
     CountLoop { index, counter, check_block, next_block, end_block }
 }
 
@@ -835,6 +874,8 @@ public fn place_pointer(mut g : Gen, a : Analyzer, place : PlaceId) -> usize? {
             let index_value : usize = expr(g, a, index) ?? return none;
             some(element_pointer(g, a, a.hir.places[base].ty, pointer, index_value))
         }
+        PlaceKind::Global(global) => some(lowlevel::global_value(g, a, global)),
+        PlaceKind::Pointer(pointer, index) => lowlevel::pointer_element(g, a, pointer, index),
     }
 }
 
@@ -932,7 +973,7 @@ fn format(mut g : Gen, a : Analyzer, pieces : [ExprId]) -> usize? {
         length = llvm::add(g.l, length, llvm::extract_value(g.l, text, STR_LENGTH));
     }
     let size : usize = llvm::add(g.l, length, llvm::const_i64(g.l, 1));
-    let buffer : usize = glue::allocate(g, size);
+    let buffer : usize = glue::allocate_text(g, size);
     let mut offset : usize = llvm::const_i64(g.l, 0);
     for text in texts {
         let piece_length : usize = llvm::extract_value(g.l, text, STR_LENGTH);
@@ -1001,9 +1042,7 @@ fn list_push(mut g : Gen, a : Analyzer, list : ExprId, value : ExprId) -> bool {
     let new_capacity : usize = llvm::select(g.l, small, llvm::const_i64(g.l, 4), doubled);
     let bytes : usize = llvm::mul(g.l, new_capacity, llvm::size_of(element_type));
     let old_data : usize = llvm::load(g.l, llvm::pointer_type(g.l), data_pointer);
-    let realloc_type : usize = llvm::function_type(llvm::pointer_type(g.l), [llvm::pointer_type(g.l), i64_type], false);
-    let realloc : usize = glue::c_function(g, "realloc", realloc_type);
-    let new_data : usize = llvm::call(g.l, realloc_type, realloc, [old_data, bytes]);
+    let new_data : usize = glue::reallocate(g, old_data, bytes);
     llvm::store(g.l, new_data, data_pointer);
     llvm::store(g.l, new_capacity, capacity_pointer);
     llvm::branch(g.l, store_block);

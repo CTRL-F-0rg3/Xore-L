@@ -1,0 +1,18 @@
+$ xore build tests/errors/use_after_free.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0413]: use of a moved value
+--> tests/errors/use_after_free.xore:4:14
+    |
+  2>     let list : [i32] = [1, 2];
+  3>     free list;
+    |          ---- `list` was freed here
+  4>     print(f"{list.len()}");
+    |              ^^^^ `list` is used here after it was freed
+  5> }
+    |
+= help: give `list` a new value first, or free it after its last use
+= docs: run xore explain E0413 for a detailed explanation
+
+error: could not compile `use_after_free` due to 1 previous error

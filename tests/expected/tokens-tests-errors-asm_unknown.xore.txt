@@ -1,0 +1,29 @@
+$ xore tokens tests/errors/asm_unknown.xore
+--- exit: 0
+--- stdout
+    1:1    fn
+    1:4    main
+    1:8    (
+    1:9    )
+    1:11   ->
+    1:14   unit
+    1:19   {
+    2:5    let
+    2:9    mut
+    2:13   x
+    2:15   :
+    2:17   i64
+    2:21   =
+    2:23   1
+    2:24   ;
+    3:5    let
+    3:9    s
+    3:11   :
+    3:13   str
+    3:17   =
+    3:19   "a"
+    3:22   ;
+    4:5    fasm"\n        mov {x}, {missing}\n        mov {x}, {s}\n    "
+    8:1    }
+    9:1    eof
+--- stderr

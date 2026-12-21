@@ -88,7 +88,25 @@ public fn host_triple() -> str {
 // Funkcje tego pliku, które mogą się nie udać, zwracają `none` i zapisują opis w `error`
 // (albo zwracają opis błędu jako `str?`): xore nie pozwala odczytać błędu z `T ! E`,
 // a komunikat trafia potem do diagnostyki.
-public fn new(triple : str?, level : OptLevel, for_this_machine : bool, mut error : str) -> Target? {
+// Procesor i rozszerzenia tej maszyny, np. `znver4` i `+avx2,+fma,...` (dla `xore target`).
+public fn host_cpu() -> str {
+    llvm_c::initialize_all();
+    take_message(llvm_c::LLVMGetHostCPUName())
+}
+
+public fn host_features() -> str {
+    llvm_c::initialize_all();
+    take_message(llvm_c::LLVMGetHostCPUFeatures())
+}
+
+// Normalna postać nazwy platformy, np. `x86_64-linux-gnu` → `x86_64-unknown-linux-gnu`.
+public fn normalize(triple : str) -> str {
+    llvm_c::initialize_all();
+    take_message(llvm_c::LLVMNormalizeTargetTriple(llvm::name_text(triple)))
+}
+
+// `cpu` i `features` (z `target.json` / `proc.xml`) zastępują wybór automatyczny.
+public fn new(triple : str?, cpu_override : str?, features_override : str?, level : OptLevel, for_this_machine : bool, mut error : str) -> Target? {
     let host : str = host_triple();
     let requested : str = triple ?? host;
     let normalized : str = take_message(llvm_c::LLVMNormalizeTargetTriple(llvm::name_text(requested)));
@@ -108,6 +126,20 @@ public fn new(triple : str?, level : OptLevel, for_this_machine : bool, mut erro
         cpu = take_message(llvm_c::LLVMGetHostCPUName());
         features = take_message(llvm_c::LLVMGetHostCPUFeatures());
     }
+    match cpu_override {
+        some(name) => {
+            cpu = name;
+            // Rozszerzenia tej maszyny nie pasują do innego procesora.
+            if not is_some_text(features_override) {
+                features = "";
+            }
+        }
+        none => {}
+    }
+    match features_override {
+        some(list) => { features = list; }
+        none => {}
+    }
     let machine : usize = llvm_c::LLVMCreateTargetMachine(
         target,
         llvm::name_text(normalized),
@@ -126,6 +158,11 @@ public fn new(triple : str?, level : OptLevel, for_this_machine : bool, mut erro
     llvm_c::LLVMDisposeTargetData(data);
     some(Target { machine, triple: normalized, data_layout })
 }
+
+fn is_some_text(value : str?) -> bool = match value {
+    some(_) => true,
+    none => false,
+};
 
 public fn architecture(target : Target) -> Architecture {
     let mut end : usize = 0;

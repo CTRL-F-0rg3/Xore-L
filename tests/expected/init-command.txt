@@ -1,0 +1,6 @@
+$ xore init OUT/init/new-app
+--- exit: 0
+--- stdout
+     Created OUT/init/new-app/xore.toml
+     Created OUT/init/new-app/main.xore
+--- stderr

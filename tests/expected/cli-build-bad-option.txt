@@ -4,8 +4,10 @@ $ xore build x.xore --frob
 --- stderr
 error: unknown option `--frob`
 
-usage: xore build <main.xore> [options]
-       xore run <main.xore> [options] [-- program arguments]
+usage: xore build [main.xore] [options]
+       xore run [main.xore] [options] [-- program arguments]
+
+Without a main file, the project is read from ./xore.toml (see `xore init`).
 
 options:
   --emit <kinds>      what to produce, comma separated (default: exe)
@@ -18,7 +20,10 @@ options:
                         obj   object file
   -o <path>           output path (when one executable is produced)
   --out-dir <dir>     where to put artifacts (default: build/ next to the main file)
-  --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu
+  --target <triple>   target platform, e.g. aarch64-unknown-linux-gnu,
+                      or a target.json file (see `xore target`)
+  --proc <proc.xml>   processor description: cpu, features, registers
+  --ins <ins.xml>     extra instructions for `fasm { }` blocks
   --name <name>       program name (default: name of the main file)
   --lib               build a library: build/<name>/lib.xrb + lib.xrh
   --linker-script <f> linker script for elf/bin (ld.lld -T), e.g. for a kernel

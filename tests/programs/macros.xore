@@ -1,0 +1,46 @@
+// Test: makra `!makro` — wyrażenie, blok z `fail`, higiena nazw, makro w makrze, skrót pola.
+struct Point {
+    x : i32,
+    y : i32,
+}
+
+!makro square(v) = v * v;
+
+!makro twice(v) = square(v) + square(v);
+
+!makro ensure(condition, message) {
+    if not condition {
+        fail message;
+    }
+}
+
+!makro swap(a, b) {
+    let temp : i32 = a;
+    a = b;
+    b = temp;
+}
+
+!makro point(x) = Point { x, y: x + 1 };
+
+!makro bump(counter) {
+    counter += 1;
+}
+
+fn check(n : i32) -> i32 ! str {
+    ensure(n > 0, "n must be positive");
+    n
+}
+
+fn main() -> unit {
+    let n : i32 = 3;
+    print(f"{square(n + 1)} {twice(2)}");
+    let mut temp : i32 = 1;
+    let mut other : i32 = 2;
+    swap(temp, other);
+    print(f"{temp} {other}");
+    let p : Point = point(5);
+    print(f"{p.x} {p.y}");
+    bump(temp);
+    print(f"{temp}");
+    print(f"{check(4) catch -1} {check(-4) catch -1}");
+}

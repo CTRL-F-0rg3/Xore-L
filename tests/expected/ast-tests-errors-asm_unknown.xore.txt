@@ -1,0 +1,5 @@
+$ xore ast tests/errors/asm_unknown.xore
+--- exit: 0
+--- stdout
+(fn main () -> unit { (let mut x : i64 1); (let s : str "a"); (fasm "\n        mov {x}, {missing}\n        mov {x}, {s}\n    ") })
+--- stderr

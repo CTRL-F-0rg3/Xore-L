@@ -1,0 +1,77 @@
+// Blok asemblera `fasm { ... }`. Jego wnętrze to kod dla asemblera, a nie dla xore, więc lekser
+// nie rozkłada go na tokeny, tylko zapamiętuje surowy tekst między klamrami.
+//
+// Koniec bloku to `}` do pary z otwierającym `{`. Klamry wewnątrz liczymy (`{x}` to wartość
+// zmiennej xore), a pomijamy te w komentarzach (`; ...` do końca linii) i w napisach ('...', "...").
+//
+// `fasm` bez `{` za sobą to zwykła nazwa.
+
+use crate::diagnostics::diagnostic::Span;
+use crate::lexer::lexer;
+use crate::lexer::lexer::Lexer;
+use crate::lexer::token::TokenKind;
+
+// Czyta blok zaczynający się po słowie `fasm` (`start` — początek tego słowa).
+// `none`, gdy za `fasm` nie stoi `{` (kursor zostaje wtedy tuż za słowem).
+public fn block(mut lexer : Lexer, start : usize) -> TokenKind? {
+    let after_word : usize = lexer.cursor.pos;
+    while is_blank(lexer.cursor.peek()) and not lexer.cursor.at_end() {
+        lexer.cursor.bump();
+    }
+    if lexer.cursor.peek() != '{' {
+        lexer.cursor.pos = after_word;
+        return none;
+    }
+    lexer.cursor.bump(); // `{`
+    let body_start : usize = lexer.cursor.pos;
+    let mut depth : usize = 1;
+    while not lexer.cursor.at_end() {
+        let c : char = lexer.cursor.peek();
+        if c == ';' {
+            // komentarz asemblera do końca linii
+            while not lexer.cursor.at_end() and lexer.cursor.peek() != '\n' {
+                lexer.cursor.bump();
+            }
+            continue;
+        }
+        if c == '\'' or c == '"' {
+            skip_quoted(lexer, c);
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+        } elif c == '}' {
+            depth -= 1;
+            if depth == 0 {
+                let body : str = lexer.cursor.text[body_start..lexer.cursor.pos];
+                lexer.cursor.bump(); // `}`
+                return some(TokenKind::Asm(body));
+            }
+        }
+        lexer.cursor.bump();
+    }
+    let opening : Span = lexer.span_at(start, after_word);
+    lexer.report(
+        lexer::error("E0010", opening)
+            .label("this `fasm` block is never closed")
+            .help("add `}` after the last instruction"),
+    );
+    some(TokenKind::Invalid)
+}
+
+fn is_blank(c : char) -> bool = c == ' ' or c == '\t' or c == '\n' or c == '\r';
+
+// Napis asemblera: do tego samego cudzysłowu albo do końca linii.
+fn skip_quoted(mut lexer : Lexer, quote : char) -> unit {
+    lexer.cursor.bump();
+    while not lexer.cursor.at_end() {
+        let c : char = lexer.cursor.peek();
+        if c == '\n' {
+            return;
+        }
+        lexer.cursor.bump();
+        if c == quote {
+            return;
+        }
+    }
+}

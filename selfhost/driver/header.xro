@@ -191,6 +191,11 @@ fn type_text(tree : Ast, text : str, id : ast::TypeId) -> str = match tree.types
         let inner_text : str = type_text(tree, text, inner);
         f"{inner_text}?"
     }
+    TypeKind::Pointer(target) => f"*{type_text(tree, text, target)}",
+    TypeKind::Async(result, error) => match error {
+        some(error) => f"async {type_text(tree, text, result)} ! {type_text(tree, text, error)}",
+        none => f"async {type_text(tree, text, result)}",
+    },
 };
 
 fn type_list(tree : Ast, text : str, types : [ast::TypeId]) -> str {

@@ -1,0 +1,10 @@
+# Test: projekt z plikami konfiguracji (xore.toml, target.json, proc.xml, ins.xml).
+[package]
+name = "configured"
+version = "0.1.0"
+main = "main.xore"
+
+[build]
+emit = ["exe"]
+opt-level = 1
+target = "target.json"

@@ -7,6 +7,7 @@
 #   ./install.sh --no-editors     bez wtyczek
 #   ./install.sh --no-path        nie zmieniaj plików startowych powłoki
 #   ./install.sh --rust           zainstaluj archiwalny kompilator w Rust (bootstrap/rust; cargo)
+#   ./install.sh --skip-bootstrap użyj gotowego selfhost/build/xore (np. z ./update.sh)
 #
 # Instalowany `xore` to kompilator napisany w xore (selfhost/). Buduje go ./bootstrap.sh
 # z ziarna (bootstrap/seed/xore.xrb) przez clang — Rust nie jest potrzebny.
@@ -25,9 +26,10 @@ PREFIX="$HOME/.local"
 WITH_EDITORS=1
 WITH_PATH=1
 WITH_RUST=0
+SKIP_BOOTSTRAP=0
 
 usage() {
-    sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -37,6 +39,7 @@ while [ $# -gt 0 ]; do
         --no-editors) WITH_EDITORS=0 ;;
         --no-path) WITH_PATH=0 ;;
         --rust) WITH_RUST=1 ;;
+        --skip-bootstrap) SKIP_BOOTSTRAP=1 ;;
         --selfhost) ;;   # dawna opcja: selfhost jest teraz domyślny
         -h|--help) usage; exit 0 ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -65,6 +68,9 @@ if [ "$WITH_RUST" = 1 ]; then
     step Building "xore (the archived Rust compiler, cargo build --release)"
     cargo build --release --quiet --manifest-path "$REPO/bootstrap/rust/Cargo.toml" -p xore
     COMPILER="$REPO/bootstrap/rust/target/release/xore"
+elif [ "$SKIP_BOOTSTRAP" = 1 ] && [ -x "$REPO/selfhost/build/xore" ]; then
+    step Using "selfhost/build/xore (already bootstrapped)"
+    COMPILER="$REPO/selfhost/build/xore"
 else
     step Bootstrapping "xore (seed -> stage1 -> stage2 = stage1)"
     "$REPO/bootstrap.sh" | sed 's/^/    /'

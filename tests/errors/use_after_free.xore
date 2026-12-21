@@ -1,0 +1,5 @@
+fn main() -> unit {
+    let list : [i32] = [1, 2];
+    free list;
+    print(f"{list.len()}");
+}

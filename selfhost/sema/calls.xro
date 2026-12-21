@@ -9,6 +9,7 @@ use crate::sema::check;
 use crate::sema::check::{Checker, add, error_at, error_expr, expr_span, ident_span, span_of, type_of};
 use crate::sema::expressions;
 use crate::sema::hir;
+use crate::sema::lowlevel;
 use crate::sema::hir::{Block, BlockId, ExprId, ExprKind, FunctionId, LocalId, Ownership, Stmt};
 use crate::sema::types;
 use crate::sema::types::{TypeKind, TypeId};
@@ -178,6 +179,12 @@ public fn call_function(mut c : Checker, mut a : Analyzer, program : Loader, tre
     }
 
     let ty : TypeId = call_type(a, id);
+    // `async fn`: wywołanie startuje wątek i od razu daje zadanie `async T`.
+    if a.functions[id].is_async {
+        a.uses_async = true;
+        let task : TypeId = types::task(a.types, ty);
+        return add(a, ExprKind::Spawn(id, values), task, at);
+    }
     add(a, ExprKind::Call(id, values), ty, at)
 }
 
@@ -198,7 +205,7 @@ public fn call_type(mut a : Analyzer, id : FunctionId) -> TypeId {
 // Argument parametru `mut` musi być miejscem, które wolno zmieniać: zmienną `mut`
 // (albo jej polem czy elementem). Ta sama zmienna nie może trafić do wywołania drugi raz,
 // bo funkcja widziałaby ją jednocześnie jako zmienianą i jako inną wartość.
-fn check_mut_arguments(c : Checker, mut a : Analyzer, values : [ExprId], modes : [ParamMode], names : [str]) -> unit {
+fn check_mut_arguments(mut c : Checker, mut a : Analyzer, values : [ExprId], modes : [ParamMode], names : [str]) -> unit {
     for position in 0..values.len() {
         let value : ExprId = values[position];
         if position >= modes.len() or modes[position] != ParamMode::Mut or type_of(a, value) == types::ERROR {
@@ -214,6 +221,7 @@ fn check_mut_arguments(c : Checker, mut a : Analyzer, values : [ExprId], modes :
             );
             continue;
         };
+        lowlevel::note_mutation(c, root);
         let local_name : str = c.locals[root].name;
         if not c.locals[root].mutable {
             analyzer::report(
@@ -417,6 +425,16 @@ public fn check_method_call(mut c : Checker, mut a : Analyzer, program : Loader,
             }
         }
         TypeKind::List(element) => return check_list_method(c, a, program, tree, checked, element, method, arguments, at),
+        TypeKind::Pointer(_) => return lowlevel::check_pointer_method(c, a, program, tree, checked, method, arguments, at),
+        TypeKind::Task(_) => {
+            analyzer::report(
+                a,
+                error_at("E0308", method_at)
+                    .label(f"tasks have no method `{method.name}`")
+                    .note("the only thing to do with a task is `await task`"),
+            );
+            return error_expr(a, at);
+        }
         _ => {}
     }
 
@@ -509,7 +527,7 @@ fn check_list_method(mut c : Checker, mut a : Analyzer, program : Loader, tree :
 }
 
 // `lista.push(x)` zmienia listę, więc lista musi być zmienną `mut` (albo jej polem...).
-fn require_mutable_place(c : Checker, mut a : Analyzer, value : ExprId, method : str) -> unit {
+fn require_mutable_place(mut c : Checker, mut a : Analyzer, value : ExprId, method : str) -> unit {
     if type_of(a, value) == types::ERROR {
         return;
     }
@@ -523,6 +541,7 @@ fn require_mutable_place(c : Checker, mut a : Analyzer, value : ExprId, method :
         );
         return;
     };
+    lowlevel::note_mutation(c, root);
     if not c.locals[root].mutable {
         let name : str = c.locals[root].name;
         analyzer::report(
@@ -817,6 +836,9 @@ public fn check_index(mut c : Checker, mut a : Analyzer, program : Loader, tree 
     match types::element_of(a.types, array_type) {
         some(element) => return add(a, ExprKind::Index(array, checked_index), element, at),
         none => {}
+    }
+    if lowlevel::is_pointer(a, array_type) {
+        return lowlevel::check_pointer_index(c, a, array, checked_index, at);
     }
     if array_type == types::STR {
         return add(a, ExprKind::StrByte(array, checked_index), types::U8, at);

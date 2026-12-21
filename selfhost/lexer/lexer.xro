@@ -12,6 +12,7 @@
 
 use crate::diagnostics::diagnostic;
 use crate::diagnostics::diagnostic::{Diagnostic, Span};
+use crate::lexer::asm;
 use crate::lexer::cursor::Cursor;
 use crate::lexer::literals;
 use crate::lexer::token;
@@ -170,6 +171,13 @@ fn identifier_or_keyword(mut lexer : Lexer) -> TokenKind {
     // `f"..."` — napis z wartościami w `{...}`.
     if text == "f" and lexer.cursor.peek() == '"' {
         return literals::format_string(lexer, start);
+    }
+    // `fasm { ... }` — blok asemblera, czytany w całości jako jeden token.
+    if text == "fasm" {
+        match asm::block(lexer, start) {
+            some(kind) => return kind,
+            none => {}
+        }
     }
     token::keyword_or_ident(text)
 }

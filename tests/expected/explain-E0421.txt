@@ -1,0 +1,26 @@
+$ xore explain E0421
+--- exit: 0
+--- stdout
+E0421: cannot free this value
+
+`free` is used on something the current code does not own.
+
+Erroneous code
+    fn clear(items : [i32]) -> unit {
+        free items;     // the caller still owns the list
+    }
+
+Why this happens
+    `free x;` frees the value of a variable right away, instead of at the
+    end of its block. Only the owner may do that: a variable declared with
+    `let` or a parameter taken with `own`. After `free`, using the variable
+    is error E0413.
+
+How to fix
+    fn clear(own items : [i32]) -> unit {
+        free items;
+    }
+
+See also
+    E0413 (use of a moved value)
+--- stderr

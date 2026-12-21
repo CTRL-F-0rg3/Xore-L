@@ -1,0 +1,22 @@
+// Test: blok `fasm { }` poza funkcjami — prawdziwy FASM, funkcja wołana przez `extern fn`.
+fasm {
+    public xore_answer
+    public xore_add3
+
+    xore_answer:
+        mov rax, 42
+        ret
+
+    ; rdi + rsi + rdx (konwencja System V)
+    xore_add3:
+        lea rax, [rdi + rsi]
+        add rax, rdx
+        ret
+}
+
+extern fn xore_answer() -> i64;
+extern fn xore_add3(a : i64, b : i64, c : i64) -> i64;
+
+fn main() -> unit {
+    print(f"{xore_answer()} {xore_add3(1, 2, 3)}");
+}

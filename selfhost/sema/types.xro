@@ -40,6 +40,10 @@ public enum TypeKind {
     Optional(TypeId),
     // wynik funkcji z `! Błąd`: wartość albo błąd
     Fallible(TypeId, TypeId),
+    // `*T` — surowy wskaźnik (adres w pamięci)
+    Pointer(TypeId),
+    // `async T` — zadanie w osobnym wątku; trzyma wynik funkcji (`T` albo `T ! E`)
+    Task(TypeId),
     // typ nieznany z powodu wcześniejszego błędu; pasuje do wszystkiego
     Error,
 }
@@ -116,6 +120,8 @@ public fn optional(mut table : TypeTable, value : TypeId) -> TypeId = intern(tab
 public fn array(mut table : TypeTable, element : TypeId, length : u64) -> TypeId = intern(table, TypeKind::Array(element, length));
 public fn fallible(mut table : TypeTable, value : TypeId, error : TypeId) -> TypeId = intern(table, TypeKind::Fallible(value, error));
 public fn struct_type(mut table : TypeTable, id : usize) -> TypeId = intern(table, TypeKind::Struct(id));
+public fn pointer(mut table : TypeTable, target : TypeId) -> TypeId = intern(table, TypeKind::Pointer(target));
+public fn task(mut table : TypeTable, result : TypeId) -> TypeId = intern(table, TypeKind::Task(result));
 public fn enum_type(mut table : TypeTable, id : usize) -> TypeId = intern(table, TypeKind::Enum(id));
 
 // Typ wbudowany o podanej nazwie, np. `"i32"`.
@@ -169,6 +175,23 @@ public fn is_signed_int(table : TypeTable, ty : TypeId) -> bool = match table.ki
 public fn int_bits(table : TypeTable, ty : TypeId) -> u32 = match table.kinds[ty] {
     TypeKind::Int(bits, _) => bits,
     _ => 0,
+};
+
+// `T` z `*T`.
+public fn pointer_target(table : TypeTable, ty : TypeId) -> TypeId? = match table.kinds[ty] {
+    TypeKind::Pointer(target) => some(target),
+    _ => none,
+};
+
+public fn is_pointer(table : TypeTable, ty : TypeId) -> bool = match table.kinds[ty] {
+    TypeKind::Pointer(_) => true,
+    _ => false,
+};
+
+// Wynik zadania `async T` (`T` albo `T ! E`).
+public fn task_result(table : TypeTable, ty : TypeId) -> TypeId? = match table.kinds[ty] {
+    TypeKind::Task(result) => some(result),
+    _ => none,
 };
 
 public fn is_list(table : TypeTable, ty : TypeId) -> bool = match table.kinds[ty] {
@@ -242,6 +265,8 @@ fn is_owned_inner(table : TypeTable, structs : [StructDef], enums : [EnumDef], t
     }
     match table.kinds[ty] {
         TypeKind::List(_) => true,
+        // Zadanie trzeba dokończyć (`await`) albo zwolnić — ma właściciela jak lista.
+        TypeKind::Task(_) => true,
         TypeKind::Array(element, _) => is_owned_inner(table, structs, enums, element, visiting),
         TypeKind::Optional(element) => is_owned_inner(table, structs, enums, element, visiting),
         TypeKind::Fallible(value, error) => {
@@ -297,6 +322,7 @@ fn is_comparable_inner(table : TypeTable, structs : [StructDef], enums : [EnumDe
     }
     match table.kinds[ty] {
         TypeKind::Fallible(_, _) => false,
+        TypeKind::Task(_) => false,
         TypeKind::Unit => false,
         TypeKind::Never => false,
         TypeKind::Error => false,
@@ -358,5 +384,7 @@ public fn type_name(table : TypeTable, structs : [StructDef], enums : [EnumDef],
     TypeKind::List(element) => f"[{type_name(table, structs, enums, element)}]",
     TypeKind::Optional(value) => f"{type_name(table, structs, enums, value)}?",
     TypeKind::Fallible(value, error) => f"{type_name(table, structs, enums, value)} ! {type_name(table, structs, enums, error)}",
+    TypeKind::Pointer(target) => f"*{type_name(table, structs, enums, target)}",
+    TypeKind::Task(result) => f"async {type_name(table, structs, enums, result)}",
     TypeKind::Error => "\{unknown\}",
 };

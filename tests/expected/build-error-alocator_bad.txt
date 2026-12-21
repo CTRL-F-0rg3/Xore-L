@@ -1,0 +1,49 @@
+$ xore build tests/errors/alocator_bad.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0417]: invalid `alocator`
+--> tests/errors/alocator_bad.xore:4:8
+    |
+  3>     let mut names : [str] = [];
+  4>     fn alloc(size : usize) -> usize = 0;
+    |        ^^^^^ `alloc` of the `alocator` has the wrong signature
+  5> }
+    |
+= help: it must be: fn alloc(size : usize, align : usize) -> usize { ... }
+= docs: run xore explain E0417 for a detailed explanation
+
+error[E0417]: invalid `alocator`
+--> tests/errors/alocator_bad.xore:1:1
+    |
+  1> alocator {
+    | ^^^^^^^^ `alocator` has no function `free`
+  2>     let mut next : usize = 0;
+    |
+= help: add: fn free(address : usize, size : usize) -> unit { ... }
+= docs: run xore explain E0417 for a detailed explanation
+
+error[E0417]: invalid `alocator`
+--> tests/errors/alocator_bad.xore:3:29
+    |
+  2>     let mut next : usize = 0;
+  3>     let mut names : [str] = [];
+    |                             ^^ the state of `alocator` must start with a constant value
+  4>     fn alloc(size : usize) -> usize = 0;
+    |
+= note: it is set before the program starts, so it cannot call functions or read variables
+= help: use a number, e.g. `0x200000` or `1 << 20`
+= docs: run xore explain E0417 for a detailed explanation
+
+error[E0417]: invalid `alocator`
+--> tests/errors/alocator_bad.xore:3:5
+    |
+  2>     let mut next : usize = 0;
+  3>     let mut names : [str] = [];
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the state of `alocator` cannot hold lists
+  4>     fn alloc(size : usize) -> usize = 0;
+    |
+= note: lists need the allocator to exist, so the allocator cannot own one
+= docs: run xore explain E0417 for a detailed explanation
+
+error: could not compile `alocator_bad` due to 4 previous errors

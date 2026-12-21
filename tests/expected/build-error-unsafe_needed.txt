@@ -1,0 +1,28 @@
+$ xore build tests/errors/unsafe_needed.xore --out-dir OUT/errors
+--- exit: 1
+--- stdout
+--- stderr
+error[E0304]: invalid cast
+--> tests/errors/unsafe_needed.xore:2:20
+    |
+  1> fn main() -> unit {
+  2>     let p : *i32 = 4096 as *i32;
+    |                    ^^^^^^^^^^^^ cannot convert `i32` to `*i32` with `as`
+  3>     let x : i32 = p.read();
+    |
+= help: addresses are `usize`: `value as usize as *T`
+= docs: run xore explain E0304 for a detailed explanation
+
+error[E0416]: operation needs `unsafe`
+--> tests/errors/unsafe_needed.xore:3:19
+    |
+  2>     let p : *i32 = 4096 as *i32;
+  3>     let x : i32 = p.read();
+    |                   ^^^^^^^^ reading through a pointer needs an `unsafe` block
+  4> }
+    |
+= note: the compiler cannot check where a raw pointer points
+= help: wrap it in: unsafe { ... }
+= docs: run xore explain E0416 for a detailed explanation
+
+error: could not compile `unsafe_needed` due to 2 previous errors

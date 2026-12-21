@@ -11,7 +11,9 @@ use crate::sema::check;
 use crate::sema::check::{Checker, add, error_at, error_expr, expr_span, ident_span, span_of, type_of};
 use crate::sema::expressions;
 use crate::sema::expressions::Operands;
+use crate::sema::allocator;
 use crate::sema::hir;
+use crate::sema::lowlevel;
 use crate::sema::hir::{Block, BlockId, ExprId, ExprKind, LocalId, MatchArm, Pattern, PatternId, Place, PlaceId, PlaceKind};
 use crate::sema::types;
 use crate::sema::types::{TypeKind, TypeId};
@@ -623,10 +625,28 @@ fn check_place(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, 
                 }
                 none => {}
             }
+            if c.in_allocator and not is_some_local(local) {
+                match allocator::global_named(a, name) {
+                    some(global) => {
+                        if not a.globals[global].mutable {
+                            analyzer::report(
+                                a,
+                                error_at("E0400", at)
+                                    .label(f"cannot assign to `{name}`, it is not `mut`")
+                                    .suggestion("declare it as mutable:", f"let mut {name} : ..."),
+                            );
+                        }
+                        let global_type : TypeId = a.globals[global].ty;
+                        return some(hir::add_place(a.hir, Place { kind: PlaceKind::Global(global), ty: global_type }));
+                    }
+                    none => {}
+                }
+            }
             let id : LocalId = local ?? {
                 analyzer::report(a, error_at("E0401", at).label("only variables can be assigned"));
                 return none;
             };
+            lowlevel::note_mutation(c, id);
             if not c.locals[id].mutable {
                 analyzer::report(
                     a,
@@ -656,6 +676,17 @@ fn check_place(mut c : Checker, mut a : Analyzer, program : Loader, tree : Ast, 
             }
         }
         ast::ExprKind::Index(object, index) => {
+            // `p[i] = v` dla wskaźnika: wskaźnik to zwykła wartość (nie musi być `mut`).
+            // Sprawdzamy na próbę; jeśli to nie wskaźnik, cofamy błędy i czytamy jako miejsce.
+            let errors_before : usize = a.errors.len();
+            let probe : ExprId = expressions::check_expr(c, a, program, tree, object, none);
+            if lowlevel::is_pointer(a, type_of(a, probe)) {
+                let checked_index : ExprId = check::check_expected(c, a, program, tree, index, types::USIZE);
+                return some(lowlevel::pointer_place(c, a, probe, checked_index, at));
+            }
+            while a.errors.len() > errors_before {
+                a.errors.pop();
+            }
             let base : PlaceId = check_place(c, a, program, tree, object) ?? return none;
             let base_type : TypeId = a.hir.places[base].ty;
             let element : TypeId = types::element_of(a.types, base_type) ?? {
@@ -771,5 +802,10 @@ fn covers_optional(a : Analyzer, pattern : PatternId, is_some : bool) -> bool = 
 // Ścieżka `some` (jedna nazwa).
 fn is_some_path(path : ast::Path) -> bool = match expressions::single_name(path) {
     some(name) => name.name == "some",
+    none => false,
+};
+
+fn is_some_local(local : LocalId?) -> bool = match local {
+    some(_) => true,
     none => false,
 };

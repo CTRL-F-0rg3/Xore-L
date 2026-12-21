@@ -1,0 +1,11 @@
+$ xore build tests/programs/lowlevel.xore --out-dir OUT/program-lowlevel
+--- exit: 0
+--- stdout
+   Compiling lowlevel
+   Compiling std::io
+   Compiling std::rt
+   Compiling std::fmt
+   Compiling lowlevel (x86_64-pc-linux-gnu)
+     Created OUT/program-lowlevel/lowlevel
+    Finished
+--- stderr

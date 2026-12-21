@@ -1,0 +1,56 @@
+// Test: własny `alocator { }` (prosty bump + licznik) i zadania `async`.
+extern fn mmap(address : usize, length : usize, protection : i32, flags : i32, fd : i32, offset : i64) -> usize;
+extern fn munmap(address : usize, length : usize) -> i32;
+
+alocator {
+    let mut allocations : usize = 0;
+    let mut live : usize = 0;
+
+    fn alloc(size : usize, align : usize) -> usize {
+        allocations += 1;
+        live += 1;
+        mmap(0, size, 3, 34, -1, 0)
+    }
+
+    fn free(address : usize, size : usize) -> unit {
+        live -= 1;
+        munmap(address, size);
+    }
+}
+
+
+async fn work(n : i64) -> i64 {
+    let mut total : i64 = 0;
+    for i in 0..n {
+        total += i;
+    }
+    total
+}
+
+async fn checked(n : i64) -> i64 ! str {
+    if n < 0 {
+        fail "negative";
+    }
+    n * 2
+}
+
+fn main() -> unit {
+    let mut list : [i32] = [];
+    for i in 0..100 {
+        list.push(i);
+    }
+    print(f"{list.len()}");
+    region r {
+        let mut temp : [i32] = [1, 2, 3];
+        temp.push(4);
+        print(f"{temp.len()}");
+    }
+    let a : async i64 = work(1000);
+    let b : async i64 = work(10);
+    let c : async i64 ! str = checked(-1);
+    print(f"{await a} {await b}");
+    let message : i64 = await c catch -1;
+    print(f"{message}");
+    let r : i64 = await checked(21) catch 0;
+    print(f"{r}");
+}

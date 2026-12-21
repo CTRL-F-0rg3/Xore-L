@@ -32,6 +32,9 @@ public enum TokenKind {
     Directive(str),
     // Samotne `_` (wzorzec „cokolwiek”).
     Underscore,
+    // Blok asemblera `fasm { ... }`: surowy tekst między klamrami (bez nich), bez zmian.
+    // Lekser nie rozkłada go na tokeny — to kod dla asemblera, nie dla xore.
+    Asm(str),
 
     // ----- nawiasy -----
     LParen,   // (
@@ -116,6 +119,8 @@ public enum Keyword {
     True, False, SelfValue, SelfType,
     // logika
     And, Or, Not,
+    // pamięć: `unsafe { }` (bez sprawdzania własności) i `alocator { }` (własny alokator)
+    Unsafe, Alocator,
 }
 
 // Nazwa albo słowo kluczowe: `"fn"` -> Keyword(Fn), `"licznik"` -> Ident("licznik").
@@ -163,6 +168,8 @@ public fn keyword_or_ident(text : str) -> TokenKind {
         "and" => TokenKind::Keyword(Keyword::And),
         "or" => TokenKind::Keyword(Keyword::Or),
         "not" => TokenKind::Keyword(Keyword::Not),
+        "unsafe" => TokenKind::Keyword(Keyword::Unsafe),
+        "alocator" => TokenKind::Keyword(Keyword::Alocator),
         "_" => TokenKind::Underscore,
         _ => TokenKind::Ident(text),
     }
@@ -213,6 +220,8 @@ public fn keyword_text(keyword : Keyword) -> str {
         Keyword::And => "and",
         Keyword::Or => "or",
         Keyword::Not => "not",
+        Keyword::Unsafe => "unsafe",
+        Keyword::Alocator => "alocator",
     }
 }
 
