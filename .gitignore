@@ -7,3 +7,5 @@ editors/vscode/build/
 # Ziarno bootstrapu (kompilator xore jako bitcode) jest częścią repozytorium.
 !bootstrap/seed/xore.xrb
 *.zip
+# Atrapa skompilowanej biblioteki dla testu loadera (moduł tylko z nagłówkiem).
+!selfhost/tests/loader/lib/json/lib.xrb

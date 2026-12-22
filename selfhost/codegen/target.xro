@@ -140,6 +140,11 @@ public fn new(triple : str?, cpu_override : str?, features_override : str?, leve
         some(list) => { features = list; }
         none => {}
     }
+    // Ogólny RISC-V w LLVM to samo RV64I (dzielenie przez funkcje biblioteczne). Każdy
+    // spotykany w praktyce procesor ma mnożenie, operacje atomowe i krótkie instrukcje.
+    if features == "" and normalized.len() >= 7 and normalized[0..7] == "riscv64" {
+        features = "+m,+a,+c";
+    }
     let machine : usize = llvm_c::LLVMCreateTargetMachine(
         target,
         llvm::name_text(normalized),
@@ -181,6 +186,7 @@ public fn architecture(target : Target) -> Architecture {
 public fn is_linux(target : Target) -> bool = contains(target.triple, "-linux");
 
 public fn is_windows(target : Target) -> bool = contains(target.triple, "-windows");
+public fn is_kosix(target : Target) -> bool = contains(target.triple, "-kosix");
 
 fn contains(text : str, part : str) -> bool {
     if part.len() > text.len() {
@@ -195,7 +201,23 @@ fn contains(text : str, part : str) -> bool {
 }
 
 // Ustawia platformę w module (potrzebne przed optymalizacją i emisją).
-public fn configure(target : Target, l : Llvm) -> unit = llvm::set_target(l, target.triple, target.data_layout);
+public fn configure(target : Target, l : Llvm) -> unit {
+    llvm::set_target(l, target.triple, target.data_layout);
+    if needs_no_red_zone(target) {
+        llvm::disable_red_zone(l);
+    }
+}
+
+// Kod bez systemu na x86-64 (bootloader, jądro) działa na stosie, na który procesor odkłada
+// ramki przerwań, więc nie może trzymać zmiennych w „red zone” (128 bajtów pod RSP).
+public fn needs_no_red_zone(target : Target) -> bool {
+    let x86_64 : bool = match architecture(target) {
+        Architecture::X86_64 => true,
+        _ => false,
+    };
+    x86_64 and not is_linux(target) and not is_kosix(target) and not is_windows(target)
+        and not contains(target.triple, "-apple") and not contains(target.triple, "-freebsd")
+}
 
 // Optymalizuje moduł standardowym zestawem przebiegów LLVM. `none` — udało się.
 public fn optimize(target : Target, l : Llvm, level : OptLevel) -> str? {

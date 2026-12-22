@@ -175,10 +175,29 @@ fn lower(word : str) -> str {
 
 // ---------- rejestry ----------
 
+// Architektura z triple (`aarch64-unknown-none-elf` → `aarch64`); `arm64` to `aarch64`.
+public fn architecture_of(triple : str) -> str {
+    let mut end : usize = 0;
+    while end < triple.len() and triple[end] != '-' as u8 {
+        end += 1;
+    }
+    let name : str = triple[0..end];
+    if name == "arm64" { "aarch64" } else { name }
+}
+
+public fn is_x86(architecture : str) -> bool = architecture == "x86_64";
+
+// Co każda wstawka może zmienić poza rejestrami z tekstu: flagi procesora.
+public fn always_clobbered(architecture : str) -> [str] = match architecture {
+    "x86_64" => ["dirflag", "fpsr", "flags"],
+    "aarch64" => ["nzcv"],
+    _ => [],
+};
+
 // Rejestry, które kod zmienia (albo czyta — dla bezpieczeństwa traktujemy tak samo), w zapisie
-// dla LLVM: `rax`, `r8`, `xmm3`... `rsp` pomijamy: stosem zarządza kompilator.
+// dla LLVM: `rax`, `r8`, `xmm3`, `x9`, `a0`... Wskaźnik stosu pomijamy: stosem zarządza kompilator.
 // `extra` — dodatkowe nazwy rejestrów z `proc.xml`.
-public fn clobbered_registers(source : str, extra : [str]) -> [str] {
+public fn clobbered_registers(source : str, extra : [str], architecture : str) -> [str] {
     let mut found : [str] = [];
     let mut position : usize = 0;
     while position < source.len() {
@@ -198,25 +217,19 @@ public fn clobbered_registers(source : str, extra : [str]) -> [str] {
         if chars::is_identifier_start(byte as char) {
             let end : usize = word_end(source, position);
             let word : str = lower(source[position..end]);
-            let mut register : str? = canonical_register(word);
+            let mut registers : [str] = implicit_registers(word, architecture);
+            let mut register : str? = register_of(word, architecture);
             for name in extra {
                 if name == word {
                     register = some(word);
                 }
             }
             match register {
-                some(name) => {
-                    let mut seen : bool = false;
-                    for existing in found {
-                        if existing == name {
-                            seen = true;
-                        }
-                    }
-                    if not seen {
-                        found.push(name);
-                    }
-                }
+                some(name) => registers.push(name),
                 none => {}
+            }
+            for name in registers {
+                add_register(found, name);
             }
             position = end;
             continue;
@@ -224,6 +237,112 @@ public fn clobbered_registers(source : str, extra : [str]) -> [str] {
         position += 1;
     }
     found
+}
+
+fn add_register(mut found : [str], name : str) -> unit {
+    for existing in found {
+        if existing == name {
+            return;
+        }
+    }
+    found.push(name);
+}
+
+// Instrukcje, które zmieniają rejestry niewymienione w tekście: `syscall` zapisuje adres
+// powrotu w `rcx` i flagi w `r11`, `cpuid` i `rdtsc` zwracają wynik w stałych rejestrach.
+// Wywołanie funkcji (`call`, `blr`, `jalr`) może zmienić każdy rejestr, którego wywoływana
+// funkcja nie musi zachować według konwencji wywołań.
+fn implicit_registers(instruction : str, architecture : str) -> [str] = match architecture {
+    "x86_64" => match instruction {
+        "syscall" | "sysenter" => ["rax", "rcx", "r11"],
+        "cpuid" => ["rax", "rbx", "rcx", "rdx"],
+        "rdtsc" | "rdmsr" | "rdpmc" | "xgetbv" => ["rax", "rdx"],
+        "rdtscp" => ["rax", "rcx", "rdx"],
+        "call" => ["rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11",
+                   "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+                   "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"],
+        _ => [],
+    },
+    "aarch64" => match instruction {
+        "bl" | "blr" | "svc" | "hvc" | "smc" => ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+            "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x30",
+            "q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q16", "q17", "q18", "q19",
+            "q20", "q21", "q22", "q23", "q24", "q25", "q26", "q27", "q28", "q29", "q30", "q31"],
+        _ => [],
+    },
+    "riscv64" => match instruction {
+        "call" | "jal" | "jalr" | "ecall" => ["x1", "x5", "x6", "x7", "x10", "x11", "x12", "x13", "x14",
+            "x15", "x16", "x17", "x28", "x29", "x30", "x31"],
+        _ => [],
+    },
+    _ => [],
+};
+
+fn register_of(word : str, architecture : str) -> str? = match architecture {
+    "x86_64" => canonical_register(word),
+    "aarch64" => aarch64_register(word),
+    "riscv64" => riscv64_register(word),
+    _ => none,
+};
+
+// Liczba dziesiętna w `word[start..]` nie większa niż `limit` (bez zer wiodących).
+fn register_number(word : str, start : usize, limit : usize) -> usize? {
+    if start >= word.len() or (word[start] == '0' as u8 and word.len() > start + 1) {
+        return none;
+    }
+    let mut value : usize = 0;
+    for index in start..word.len() {
+        if not chars::is_ascii_digit(word[index] as char) {
+            return none;
+        }
+        value = value * 10 + (word[index] - '0' as u8) as usize;
+    }
+    if value <= limit { some(value) } else { none }
+}
+
+// AArch64: `x0`..`x30` i `w0`..`w30` to ten sam rejestr; `lr` = `x30`, `fp` = `x29`;
+// `v`/`q`/`d`/`s`/`h`/`b` 0..31 — rejestry SIMD (dla LLVM `q`).
+fn aarch64_register(word : str) -> str? {
+    if word == "lr" { return some("x30"); }
+    if word == "fp" { return some("x29"); }
+    if word.len() < 2 { return none; }
+    let number : usize = register_number(word, 1, 31) ?? return none;
+    match word[0] as char {
+        'x' | 'w' => if number <= 30 { some(f"x{number}") } else { none },
+        'v' | 'q' | 'd' | 's' | 'h' | 'b' => some(f"q{number}"),
+        _ => none,
+    }
+}
+
+// RISC-V: nazwy ABI (`ra`, `t0`, `a0`, `s1`...) i numery `x1`..`x31`; dla LLVM `xN`.
+// `sp`, `gp`, `tp` i `zero` pomijamy.
+fn riscv64_register(word : str) -> str? {
+    if word == "ra" { return some("x1"); }
+    if word == "fp" { return some("x8"); }
+    if word.len() < 2 { return none; }
+    match word[0] as char {
+        'x' => {
+            let number : usize = register_number(word, 1, 31) ?? return none;
+            if number == 0 or number == 2 or number == 3 or number == 4 { none } else { some(f"x{number}") }
+        }
+        't' => {
+            let number : usize = register_number(word, 1, 6) ?? return none;
+            some(if number <= 2 { f"x{number + 5}" } else { f"x{number + 25}" })
+        }
+        'a' => {
+            let number : usize = register_number(word, 1, 7) ?? return none;
+            some(f"x{number + 10}")
+        }
+        's' => {
+            let number : usize = register_number(word, 1, 11) ?? return none;
+            some(if number <= 1 { f"x{number + 8}" } else { f"x{number + 16}" })
+        }
+        'f' => {
+            let number : usize = register_number(word, 1, 31) ?? return none;
+            some(f"f{number}")
+        }
+        _ => none,
+    }
 }
 
 // Pełna nazwa rejestru x86-64 dla każdej jego części: `al`, `ax`, `eax` → `rax`.

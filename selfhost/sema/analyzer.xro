@@ -25,6 +25,9 @@ public struct AnalyzeOptions {
     public asm_instructions : [AsmInstruction],
     // Dodatkowe nazwy rejestrów z `proc.xml` (zmieniane przez `fasm`).
     public asm_registers    : [str],
+    // Architektura procesora (`x86_64`, `aarch64`, `riscv64`): od niej zależą nazwy
+    // rejestrów i składnia wstawek `fasm` w funkcjach.
+    public asm_architecture : str,
 }
 
 // Instrukcja z `ins.xml`: nazwa i kod, który ją zastępuje.

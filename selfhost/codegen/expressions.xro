@@ -17,6 +17,8 @@ use crate::syntax::ast::{BinaryOp, ParamMode, UnaryOp};
 
 // Do tylu elementów `[x; N]` może być zwykłą wartością; większe tablice budujemy w pamięci.
 const ARRAY_REPEAT_UNROLL_LIMIT : u64 = 16;
+// Od tylu elementów stałą tablicę kopiujemy z `.rodata` zamiast zapisywać po elemencie.
+const CONSTANT_ARRAY_MIN : usize = 8;
 
 public fn expr(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
     let t : TypeId = a.hir.exprs[id].ty;
@@ -763,6 +765,12 @@ public fn expr_pointer(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
             let index_value : usize = expr(g, a, index) ?? return none;
             return some(element_pointer(g, a, a.hir.exprs[array].ty, base, index_value));
         }
+        ExprKind::Array(_) => {
+            match constant_array(g, a, id) {
+                some(value) => return some(llvm::global_constant(g.l, value)),
+                none => {}
+            }
+        }
         _ => {}
     }
     let slot : usize = gen::temporary(g, gen::ty(g, a, a.hir.exprs[id].ty), "tmp");
@@ -790,6 +798,15 @@ public fn store_expr(mut g : Gen, a : Analyzer, id : ExprId, destination : usize
     }
     match a.hir.exprs[id].kind {
         ExprKind::Array(elements) => {
+            if elements.len() >= CONSTANT_ARRAY_MIN {
+                match constant_array(g, a, id) {
+                    some(value) => {
+                        llvm::copy_memory(g.l, destination, llvm::global_constant(g.l, value), llvm::size_of(llvm_type));
+                        return true;
+                    }
+                    none => {}
+                }
+            }
             for index in 0..elements.len() {
                 let position : usize = llvm::const_i64(g.l, index as i64);
                 let pointer : usize = llvm::array_element_pointer(g.l, llvm_type, destination, position);
@@ -835,6 +852,53 @@ public fn store_expr(mut g : Gen, a : Analyzer, id : ExprId, destination : usize
     }
     true
 }
+
+// Tablica samych literałów jako jedna stała LLVM (`none` — coś trzeba policzyć w czasie działania).
+// Stałe `const` wklejamy w miejscu użycia, więc bez tego każde `TABLICA[i]` budowałoby
+// całą tablicę na stosie.
+fn constant_array(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
+    match a.hir.exprs[id].kind {
+        ExprKind::Array(elements) => {
+            if elements.len() == 0 {
+                return none;
+            }
+            let mut values : [usize] = [];
+            for element in elements {
+                values.push(constant_value(g, a, element) ?? return none);
+            }
+            some(llvm::const_array(llvm::type_of(values[0]), values))
+        }
+        _ => none,
+    }
+}
+
+fn constant_value(mut g : Gen, a : Analyzer, id : ExprId) -> usize? {
+    let literal : bool = match a.hir.exprs[id].kind {
+        ExprKind::Int(_) => true,
+        ExprKind::Float(_) => true,
+        ExprKind::Bool(_) => true,
+        ExprKind::Char(_) => true,
+        ExprKind::Unary(_, operand) => is_literal(a, operand),
+        ExprKind::Cast(operand) => is_literal(a, operand),
+        ExprKind::Array(_) => return constant_array(g, a, id),
+        _ => false,
+    };
+    if not literal {
+        return none;
+    }
+    let value : usize = expr(g, a, id) ?? return none;
+    if llvm::is_constant(value) { some(value) } else { none }
+}
+
+fn is_literal(a : Analyzer, id : ExprId) -> bool = match a.hir.exprs[id].kind {
+    ExprKind::Int(_) => true,
+    ExprKind::Float(_) => true,
+    ExprKind::Bool(_) => true,
+    ExprKind::Char(_) => true,
+    ExprKind::Unary(_, operand) => is_literal(a, operand),
+    ExprKind::Cast(operand) => is_literal(a, operand),
+    _ => false,
+};
 
 // `[wartość; count]` w pamięci: wartość liczymy raz (do pierwszego elementu), potem kopiujemy.
 fn fill_array(mut g : Gen, a : Analyzer, value : ExprId, count : u64, array_type : usize, destination : usize) -> bool {

@@ -1,0 +1,9 @@
+$ xore build tests/asm-arch/riscv64.xore --target riscv64-unknown-none-elf --emit elf,ll --out-dir OUT/asm-riscv64
+--- exit: 0
+--- stdout
+   Compiling riscv64
+   Compiling riscv64 (riscv64-unknown-none-elf)
+     Created OUT/asm-riscv64/riscv64.ll
+     Created OUT/asm-riscv64/riscv64.elf
+    Finished
+--- stderr

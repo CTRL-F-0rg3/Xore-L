@@ -168,6 +168,8 @@ public extern fn LLVMGetNamedGlobal(m : usize, name : str) -> usize;
 public extern fn LLVMBuildPtrToInt(builder : usize, value : usize, dest_ty : usize, name : str) -> usize;
 public extern fn LLVMBuildIntToPtr(builder : usize, value : usize, dest_ty : usize, name : str) -> usize;
 public extern fn LLVMSetInitializer(global_var : usize, constant_val : usize) -> unit;
+public extern fn LLVMConstArray2(element_ty : usize, constant_vals : usize, length : u64) -> usize;
+public extern fn LLVMIsConstant(value : usize) -> i32;
 public extern fn LLVMSetLinkage(global : usize, linkage : i32) -> unit;
 public extern fn LLVMSetModuleInlineAsm2(m : usize, asm : str, len : usize) -> unit;
 public extern fn LLVMSetTarget(m : usize, triple : str) -> unit;

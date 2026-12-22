@@ -67,13 +67,13 @@ case_run() {
     local status=0
     "$XORE" "$@" > "$WORK/stdout" 2> "$WORK/stderr" || status=$?
     {
-        echo "\$ xore $*" | sed "s|$WORK|OUT|g"
+        echo "\$ xore $*" | sed -e "s|$WORK|OUT|g" -e "s|$REPO|REPO|g"
         echo "--- exit: $status"
         echo "--- stdout"
         cat "$WORK/stdout"
         echo "--- stderr"
         cat "$WORK/stderr"
-    } | sed -e "s|$WORK|OUT|g" -e 's/Finished in [0-9.]*s/Finished/' -e 's/(LLVM [0-9.]*, selfhost)/(LLVM *, selfhost)/' > "$WORK/case"
+    } | sed -e "s|$WORK|OUT|g" -e "s|$REPO|REPO|g" -e 's/Finished in [0-9.]*s/Finished/' -e 's/(LLVM [0-9.]*, selfhost)/(LLVM *, selfhost)/' > "$WORK/case"
     record "$name.txt" "$WORK/case"
 }
 
@@ -156,6 +156,16 @@ record init-xore.toml "$WORK/init/new-app/xore.toml"
 case_run build-bare-elf-bin build examples/bare/main.xore --emit elf,bin --out-dir "$WORK/bare-elf"
 sha256sum "$WORK/bare-elf/main.bin" | cut -d' ' -f1 > "$WORK/hash"
 record build-bare-bin.sha256 "$WORK/hash"
+
+# KosixOS: `_start` z wywołaniem `exit` jądra, `syscall` w `fasm` niszczy `rcx` i `r11`.
+case_run build-kosix build tests/kosix/main.xore --target x86_64-unknown-kosix --emit elf,ll --out-dir "$WORK/kosix"
+record build-kosix.ll "$WORK/kosix/main.ll"
+case_run build-asm-aarch64 build tests/asm-arch/aarch64.xore --target aarch64-unknown-none-elf --emit elf,ll --out-dir "$WORK/asm-aarch64"
+record build-asm-aarch64.ll "$WORK/asm-aarch64/aarch64.ll"
+case_run build-asm-riscv64 build tests/asm-arch/riscv64.xore --target riscv64-unknown-none-elf --emit elf,ll --out-dir "$WORK/asm-riscv64"
+record build-asm-riscv64.ll "$WORK/asm-riscv64/riscv64.ll"
+case_run build-asm-x86_64 build tests/asm-arch/x86_64.xore --target x86_64-unknown-none-elf --emit elf,ll --out-dir "$WORK/asm-x86_64"
+record build-asm-x86_64.ll "$WORK/asm-x86_64/x86_64.ll"
 
 # Biblioteka: nagłówek `.xrh`.
 case_run build-library build tests/library/mathx.xro --lib --out-dir "$WORK/library"

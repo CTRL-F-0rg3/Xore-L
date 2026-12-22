@@ -1,7 +1,8 @@
 // Ostatni krok budowania: z pliku obiektowego robimy plik wykonywalny.
 // Odpowiednik bootstrap/rust/crates/xore_link/src/lib.rs.
 //
-//     program (exe)  kompilator C systemu (`cc`/`clang`) — dołącza bibliotekę C
+//     program (exe)  kompilator C systemu (`cc`/`clang`) — dołącza bibliotekę C;
+//                    dla KosixOS `x86_64-kosix-gcc` (z hosta) albo `clang` (w samym systemie)
 //     `.elf`         `ld.lld -nostdlib -static -e _start` — bez systemu i libc
 //     `.bin`         `.elf` przepisany na surowy obraz pamięci (elf2bin.xro)
 //
@@ -29,6 +30,8 @@ public struct LinkRequest {
     public script    : str?,
     // Platforma docelowa; `none` — ta sama co kompilatora.
     public target    : str?,
+    // Program dla KosixOS (platforma `x86_64-unknown-kosix`, także gdy to platforma kompilatora).
+    public kosix     : bool,
 }
 
 // Błąd linkowania — z poleceniem, które się nie powiodło, i tym, co wypisało.
@@ -46,7 +49,7 @@ public fn link(request : LinkRequest) -> LinkError? = match request.kind {
 
 // Program dla systemu: kompilator C dołącza start programu (`crt1.o`) i bibliotekę C.
 fn link_hosted(request : LinkRequest) -> LinkError? {
-    let candidates : [str] = from_environment("XORE_CC", ["cc", "clang", "gcc"]);
+    let candidates : [str] = from_environment("XORE_CC", hosted_linkers(request.kosix));
     let linker : str = find_program(candidates) ?? return some(missing_program("a C compiler to link with", candidates));
 
     let mut command : [str] = [linker];
@@ -69,6 +72,13 @@ fn link_hosted(request : LinkRequest) -> LinkError? {
     command.push("-lm");
     run(command)
 }
+
+// W KosixOS `cc` to tcc, który nie zna wszystkich relokacji LLVM, więc najpierw clang.
+fn hosted_linkers(kosix : bool) -> [str] = if kosix {
+    ["x86_64-kosix-gcc", "clang", "cc"]
+} else {
+    ["cc", "clang", "gcc"]
+};
 
 // ELF bez systemu: sam linker, bez biblioteki C, punkt wejścia `_start`.
 fn link_freestanding(request : LinkRequest) -> LinkError? {

@@ -1,0 +1,26 @@
+// Program dla KosixOS bez biblioteki C: `write` i `exit` przez `syscall` we wstawce `fasm`.
+// `syscall` niszczy `rcx` i `r11`, więc kompilator musi je dopisać do listy rejestrów.
+
+extern fn xore_kosix_address(text : str) -> usize;
+
+const WRITE : usize = 50;
+const STDOUT : usize = 1;
+
+fn write(fd : usize, address : usize, length : usize) -> isize {
+    let mut result : isize = WRITE as isize;
+    fasm {
+        mov rax, {result}
+        mov rdi, {fd}
+        mov rsi, {address}
+        mov rdx, {length}
+        syscall
+        mov {result}, rax
+    }
+    result
+}
+
+fn main() -> i32 {
+    let text : str = "xore on KosixOS\n";
+    let written : isize = write(STDOUT, xore_kosix_address(text), text.len());
+    if written == text.len() as isize { 0 } else { 1 }
+}

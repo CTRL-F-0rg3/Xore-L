@@ -1,0 +1,14 @@
+// Program bez systemu na x86-64: każda funkcja z ciałem ma atrybut `noredzone`,
+// bo przerwania odkładają ramki na ten sam stos (pod RSP).
+
+fn sum(values : [u64; 4]) -> u64 {
+    let mut total : u64 = 0;
+    for value in values {
+        total += value;
+    }
+    total
+}
+
+fn main() -> i32 {
+    sum([1, 2, 3, 4]) as i32
+}

@@ -31,6 +31,7 @@ public fn is_exported_symbol(name : str) -> bool = match name {
     "main" => true,
     "_start" => true,
     "xore.start" => true,
+    "xore_entry_register" => true,
     "memcpy" => true,
     "memmove" => true,
     "memset" => true,
@@ -114,9 +115,18 @@ fn exit_code(g : Gen, entry : Entry, value : usize) -> usize = match entry.retur
     EntryReturn::ExitCode => value,
 };
 
-// `_start` w asemblerze. Na Linuksie kończy proces wywołaniem systemowym `exit`,
+// `_start` w asemblerze. Na Linuksie i KosixOS kończy proces wywołaniem systemowym `exit`,
 // bez systemu zatrzymuje procesor w pętli.
 fn start_assembly(machine : Target, mut error : str) -> str? {
+    if target::is_kosix(machine) {
+        match target::architecture(machine) {
+            Architecture::X86_64 => return some(X86_64_KOSIX),
+            _ => {
+                error = f"`.elf` output for KosixOS is only supported on x86_64, not `{machine.triple}`";
+                return none;
+            }
+        }
+    }
     let linux : bool = target::is_linux(machine);
     let call_and_exit : str = match target::architecture(machine) {
         Architecture::X86_64 => if linux { X86_64_LINUX } else { X86_64_BARE },
@@ -127,8 +137,84 @@ fn start_assembly(machine : Target, mut error : str) -> str? {
             return none;
         }
     };
-    some(f"    .text\n    .globl _start\n    .type _start, @function\n_start:{call_and_exit}\n")
+    if linux {
+        return some(f"    .text\n    .globl _start\n    .type _start, @function\n_start:{call_and_exit}\n");
+    }
+    // Bez systemu: rejestry z argumentami, z którymi firmware lub bootloader skoczył do `_start`
+    // (np. UEFI: uchwyt obrazu i tablica systemowa), zostają zapamiętane dla `xore_entry_register`.
+    let saved : str = match target::architecture(machine) {
+        Architecture::X86_64 => X86_64_SAVE_REGISTERS,
+        Architecture::AArch64 => AARCH64_SAVE_REGISTERS,
+        Architecture::RiscV64 => RISCV64_SAVE_REGISTERS,
+        Architecture::Other => "",
+    };
+    let reader : str = match target::architecture(machine) {
+        Architecture::X86_64 => X86_64_ENTRY_REGISTER,
+        Architecture::AArch64 => AARCH64_ENTRY_REGISTER,
+        Architecture::RiscV64 => RISCV64_ENTRY_REGISTER,
+        Architecture::Other => "",
+    };
+    some(f"    .text\n    .globl _start\n    .type _start, @function\n_start:{saved}{call_and_exit}\n{reader}{ENTRY_REGISTERS_STORAGE}")
 }
+
+// `xore_entry_register(index : usize) -> usize`: rejestr z argumentem numer `index` (0..3)
+// z chwili skoku do `_start`: x86-64 `rdi`, `rsi`, `rdx`, `rcx` (dla UEFI `rcx` i `rdx` to
+// argumenty 3 i 2), AArch64 `x0`..`x3`, RISC-V `a0`..`a3`.
+const ENTRY_REGISTERS_STORAGE : str = "    .bss
+    .p2align 3
+xore.entry.registers:
+    .zero 32
+    .text
+";
+
+const X86_64_SAVE_REGISTERS : str = "
+    movq %rdi, xore.entry.registers(%rip)
+    movq %rsi, xore.entry.registers+8(%rip)
+    movq %rdx, xore.entry.registers+16(%rip)
+    movq %rcx, xore.entry.registers+24(%rip)";
+
+const X86_64_ENTRY_REGISTER : str = "    .globl xore_entry_register
+    .type xore_entry_register, @function
+xore_entry_register:
+    andq $3, %rdi
+    leaq xore.entry.registers(%rip), %rax
+    movq (%rax,%rdi,8), %rax
+    retq
+";
+
+const AARCH64_SAVE_REGISTERS : str = "
+    adrp x9, xore.entry.registers
+    add x9, x9, :lo12:xore.entry.registers
+    stp x0, x1, [x9]
+    stp x2, x3, [x9, #16]";
+
+const AARCH64_ENTRY_REGISTER : str = "    .globl xore_entry_register
+    .type xore_entry_register, @function
+xore_entry_register:
+    and x0, x0, #3
+    adrp x9, xore.entry.registers
+    add x9, x9, :lo12:xore.entry.registers
+    ldr x0, [x9, x0, lsl #3]
+    ret
+";
+
+const RISCV64_SAVE_REGISTERS : str = "
+    lla t0, xore.entry.registers
+    sd a0, 0(t0)
+    sd a1, 8(t0)
+    sd a2, 16(t0)
+    sd a3, 24(t0)";
+
+const RISCV64_ENTRY_REGISTER : str = "    .globl xore_entry_register
+    .type xore_entry_register, @function
+xore_entry_register:
+    andi a0, a0, 3
+    slli a0, a0, 3
+    lla t0, xore.entry.registers
+    add t0, t0, a0
+    ld a0, 0(t0)
+    ret
+";
 
 const X86_64_LINUX : str = "
     xorl %ebp, %ebp
@@ -138,6 +224,38 @@ const X86_64_LINUX : str = "
     movl $60, %eax
     syscall
     hlt";
+
+// KosixOS: jądro kładzie na stosie argc, argv i envp (jak System V). Wskaźnik stosu
+// zapamiętujemy dla biblioteki `kosix` (`xore_kosix_stack`), `exit` to wywołanie nr 0.
+// `xore_kosix_address(text : str) -> usize` daje adres bajtów napisu (w `extern fn` `str`
+// to sam wskaźnik), bo xore nie ma operatora adresu.
+const X86_64_KOSIX : str = "    .text
+    .globl _start
+    .type _start, @function
+_start:
+    xorl %ebp, %ebp
+    movq %rsp, xore.kosix.stack(%rip)
+    andq $-16, %rsp
+    callq xore.start
+    movl %eax, %edi
+    xorl %eax, %eax
+    syscall
+    ud2
+    .globl xore_kosix_stack
+    .type xore_kosix_stack, @function
+xore_kosix_stack:
+    movq xore.kosix.stack(%rip), %rax
+    retq
+    .globl xore_kosix_address
+    .type xore_kosix_address, @function
+xore_kosix_address:
+    movq %rdi, %rax
+    retq
+    .bss
+    .p2align 3
+xore.kosix.stack:
+    .quad 0
+";
 
 const X86_64_BARE : str = "
     xorl %ebp, %ebp
@@ -308,6 +426,38 @@ different:
   ret i32 %difference
 equal:
   ret i32 0
+}
+
+; `strlen` — długość napisu z C; z niej korzysta `extern fn ... -> str`.
+define weak i64 @strlen(ptr %text) #0 {
+entry:
+  br label %check
+check:
+  %i = phi i64 [ 0, %entry ], [ %next, %more ]
+  %at = getelementptr i8, ptr %text, i64 %i
+  %byte = load i8, ptr %at
+  %done = icmp eq i8 %byte, 0
+  br i1 %done, label %end, label %more
+more:
+  %next = add i64 %i, 1
+  br label %check
+end:
+  ret i64 %i
+}
+
+; Adresy i napisy bez operatora adresu:
+; `extern fn xore_text_address(text : str) -> usize` — adres pierwszego bajtu napisu,
+; `extern fn xore_pointer_text(pointer : usize) -> str` — tekst zakończony zerem pod adresem.
+define i64 @xore_text_address(ptr %text) {
+entry:
+  %address = ptrtoint ptr %text to i64
+  ret i64 %address
+}
+
+define ptr @xore_pointer_text(i64 %address) {
+entry:
+  %pointer = inttoptr i64 %address to ptr
+  ret ptr %pointer
 }
 
 attributes #0 = { nobuiltin \"no-builtins\" }

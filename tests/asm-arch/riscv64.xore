@@ -1,0 +1,13 @@
+// Wstawka na RISC-V: nazwy ABI (`a0`, `t1`) i `jalr`, który zmienia rejestry tymczasowe i argumenty.
+fn call1(function : usize, argument : usize) -> usize {
+    let mut result : usize = argument;
+    fasm {
+        mv a0, {result}
+        mv t1, {function}
+        jalr t1
+        mv {result}, a0
+    }
+    result
+}
+
+fn main() -> i32 = call1(0x1000, 7) as i32;

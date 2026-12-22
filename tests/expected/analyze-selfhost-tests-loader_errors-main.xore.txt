@@ -21,7 +21,7 @@ error[E0201]: library not found
     |            ^^^^^^^^^^^^^ library `nothing` not found
   4> #included <"absent.xrh">;
     |
-= note: searched in: selfhost/tests/loader_errors/lib, /home/ctrl/project/xore-lang/lib
+= note: searched in: selfhost/tests/loader_errors/lib, REPO/lib
 = docs: run xore explain E0201 for a detailed explanation
 
 error[E0202]: header file not found

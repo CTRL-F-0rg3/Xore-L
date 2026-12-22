@@ -1,0 +1,9 @@
+$ xore build tests/kosix/main.xore --target x86_64-unknown-kosix --emit elf,ll --out-dir OUT/kosix
+--- exit: 0
+--- stdout
+   Compiling main
+   Compiling main (x86_64-unknown-kosix)
+     Created OUT/kosix/main.ll
+     Created OUT/kosix/main.elf
+    Finished
+--- stderr

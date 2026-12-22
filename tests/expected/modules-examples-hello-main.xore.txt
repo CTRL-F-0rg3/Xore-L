@@ -2,12 +2,12 @@ $ xore modules examples/hello/main.xore
 --- exit: 0
 --- stdout
 library examples/hello/lib
-library /home/ctrl/project/xore-lang/lib
+library REPO/lib
 module main source crate examples/hello/main.xore
-module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
-module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
-module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
-module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
-module core source library:core /home/ctrl/project/xore-lang/lib/core/lib.xro
-module core::math source library:core /home/ctrl/project/xore-lang/lib/core/math.xro
+module std source library:std REPO/lib/std/lib.xro
+module std::io source library:std REPO/lib/std/io.xro
+module std::rt source library:std REPO/lib/std/rt.xro
+module std::fmt source library:std REPO/lib/std/fmt.xro
+module core source library:core REPO/lib/core/lib.xro
+module core::math source library:core REPO/lib/core/math.xro
 --- stderr

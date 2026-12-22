@@ -131,6 +131,8 @@ public struct AsmCode {
     public inputs      : [ExprId],
     // Miejsca, do których trafiają wyjścia (zmienne `mut` użyte w bloku).
     public outputs     : [PlaceId],
+    // Składnia Intel (x86-64); na innych procesorach zwykła składnia ich asemblera.
+    public intel       : bool,
 }
 
 public struct Body {

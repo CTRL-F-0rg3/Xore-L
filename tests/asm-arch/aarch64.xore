@@ -1,0 +1,12 @@
+// Wstawka na AArch64: składnia zwykła (nie Intel), `blr` zmienia rejestry x0-x18, x30 i SIMD.
+fn call1(function : usize, argument : usize) -> usize {
+    let mut result : usize = argument;
+    fasm {
+        mov x0, {result}
+        blr {function}
+        mov {result}, x0
+    }
+    result
+}
+
+fn main() -> i32 = call1(0x1000, 7) as i32;

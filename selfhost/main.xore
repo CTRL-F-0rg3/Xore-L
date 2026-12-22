@@ -363,7 +363,7 @@ fn analyze(args : [str]) -> i32 {
         return 1;
     }
 
-    let mut a : Analyzer = analyzer::new(AnalyzeOptions { require_main: true, std_available: true, asm_instructions: [], asm_registers: [] });
+    let mut a : Analyzer = analyzer::new(AnalyzeOptions { require_main: true, std_available: true, asm_instructions: [], asm_registers: [], asm_architecture: "x86_64" });
     collect::run(a, program);
     if a.errors.len() == 0 {
         return 0;

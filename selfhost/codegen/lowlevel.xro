@@ -446,7 +446,7 @@ public fn inline_asm(mut g : Gen, a : Analyzer, code : AsmCode) -> usize? {
         1 => output_types[0],
         _ => llvm::struct_type(g.l, output_types),
     };
-    let result : usize = llvm::inline_asm(g.l, returns, parameter_types, code.template, code.constraints, arguments);
+    let result : usize = llvm::inline_asm(g.l, returns, parameter_types, code.template, code.constraints, arguments, code.intel);
     for index in 0..code.outputs.len() {
         let place_type : TypeId = a.hir.places[code.outputs[index]].ty;
         let mut value : usize = if code.outputs.len() == 1 { result } else { llvm::extract_value(g.l, result, index as u32) };

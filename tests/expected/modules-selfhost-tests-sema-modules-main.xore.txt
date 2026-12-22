@@ -2,12 +2,12 @@ $ xore modules selfhost/tests/sema/modules/main.xore
 --- exit: 0
 --- stdout
 library selfhost/tests/sema/modules/lib
-library /home/ctrl/project/xore-lang/lib
+library REPO/lib
 module main source crate selfhost/tests/sema/modules/main.xore
-module std source library:std /home/ctrl/project/xore-lang/lib/std/lib.xro
-module std::io source library:std /home/ctrl/project/xore-lang/lib/std/io.xro
-module std::rt source library:std /home/ctrl/project/xore-lang/lib/std/rt.xro
-module std::fmt source library:std /home/ctrl/project/xore-lang/lib/std/fmt.xro
+module std source library:std REPO/lib/std/lib.xro
+module std::io source library:std REPO/lib/std/io.xro
+module std::rt source library:std REPO/lib/std/rt.xro
+module std::fmt source library:std REPO/lib/std/fmt.xro
 module main::geometry::shapes source crate selfhost/tests/sema/modules/geometry/shapes.xro
 module main::geometry::shapes header crate selfhost/tests/sema/modules/geometry/shapes.xrh
 include main::geometry::shapes -> main::geometry::shapes

@@ -732,6 +732,11 @@ grid[1][2] = 42;                                    // zmienna musi być `mut`
 
 Indeks spoza tablicy kończy program komunikatem `panic` (sprawdzane w czasie działania).
 
+Tablica zapisana wprost, która ma co najmniej 8 elementów i same stałe (liczby, znaki, `bool`,
+rzutowania stałych, zagnieżdżone takie tablice), trafia do danych tylko do odczytu programu
+(`.rodata`) i jest stamtąd kopiowana. Dzięki temu duże tabele, np. `const FONT : [u8; 4096]`,
+nie są budowane element po elemencie przy każdym użyciu.
+
 ## Listy
 
 `[T]` to lista o zmiennej długości (elementy leżą na stercie).
@@ -1207,7 +1212,9 @@ alokatora, musi sam zadbać o blokadę (np. `fasm { lock xchg ... }`).
 
 ## fasm: asembler w funkcji
 
-Blok `fasm { }` w funkcji to wstawka asemblera x86-64 w składni Intel (tej samej co FASM).
+Blok `fasm { }` w funkcji to wstawka asemblera dla procesora, na który budujesz program. Na
+x86-64 jest to składnia Intel (ta sama co w FASM), na AArch64 i RISC-V składnia GNU tych
+procesorów.
 `{nazwa}` to wartość zmiennej w rejestrze; zmienna `mut` jest po bloku zapisywana z powrotem.
 Kompilator sam ustala, które rejestry wstawka zmienia (`rax`, `eax`, `al` → `rax` itd.),
 i zakłada, że może zmienić pamięć i flagi. `;` zaczyna komentarz.
@@ -1243,6 +1250,30 @@ true
 Operandem może być liczba całkowita (do 64 bitów), `bool`, `char` albo wskaźnik (E0420
 dla innych typów i nieznanych nazw). Rozmiary pamięci pisze się jak w FASM: `mov qword [{p}], 0`.
 
+Na AArch64 i RISC-V operandy wstawia się tak samo, a kompilator rozpoznaje rejestry ogólne
+tych procesorów (`x0`–`x30`/`w0`–`w30`, `a0`–`a7`, `t0`–`t6`, `s0`–`s11`, `ra`). Komentarz
+we wstawce zawsze zaczyna `;`:
+
+```xore
+fn read_counter() -> u64 {
+    let mut value : u64 = 0;
+    fasm {
+        mrs {value}, cntvct_el0     ; AArch64: licznik czasu
+    }
+    value
+}
+```
+
+```xore
+fn read_cycles() -> u64 {
+    let mut value : u64 = 0;
+    fasm {
+        rdcycle {value}             ; RISC-V: liczba cykli
+    }
+    value
+}
+```
+
 ## fasm: prawdziwy FASM poza funkcjami
 
 Blok `fasm { }` poza funkcjami to zwykły kod dla FASM (flat assembler). Kompilator zapisuje go
@@ -1267,6 +1298,9 @@ fn main() -> unit {
     print(xore_add3(1, 2, 3));      // 6
 }
 ```
+
+FASM składa tylko kod x86-64, więc bloki poza funkcjami są dozwolone wyłącznie w programach
+na x86-64. Na AArch64 i RISC-V cały asembler pisze się we wstawkach w funkcjach.
 
 Błąd FASM to E0502 z jego komunikatem. Program `fasm` musi być zainstalowany (albo wskazany
 zmienną `XORE_FASM`). Własne instrukcje dla obu rodzajów bloków opisuje `ins.xml`
@@ -1658,6 +1692,38 @@ fn main() -> i32 {
 Kod `.elf` jest relokowalny (PIC) i przeznaczony dla ogólnego procesora danej architektury
 (x86-64, AArch64, RISC-V), więc można go połączyć pod dowolnym adresem i uruchomić na innym
 komputerze. Punkt wejścia `_start` ustawia stos i woła `main`.
+
+`_start` zapamiętuje też cztery pierwsze rejestry z argumentami, z którymi firmware albo
+bootloader skoczył do programu. Odczytuje je `xore_entry_register(numer)`: na x86-64 `rdi`,
+`rsi`, `rdx`, `rcx`, na AArch64 `x0`–`x3`, na RISC-V `a0`–`a3`. Aplikacja UEFI na x86-64 dostaje
+uchwyt obrazu w `rcx` (numer 3) i tablicę systemową w `rdx` (numer 2), na AArch64 i RISC-V
+w rejestrach 0 i 1. Do tego program bez systemu ma `xore_text_address(text)` (adres bajtów
+napisu) i `xore_pointer_text(adres)` (napis zakończony zerem pod adresem), a `strlen`,
+`memcpy`, `memmove`, `memset` i `memcmp` są dołączane jako słabe symbole, które można zastąpić
+własnymi.
+
+```xore
+extern fn xore_entry_register(index : usize) -> usize;
+
+fn main() -> unit {
+    let image : usize = xore_entry_register(3);         // UEFI x86-64: ImageHandle
+    let system_table : usize = xore_entry_register(2);  // EFI_SYSTEM_TABLE*
+}
+```
+
+Na x86-64 programy bez systemu nie używają „red zone” (128 bajtów pod RSP, z których ABI
+System V pozwala korzystać bez przesuwania stosu): kompilator dodaje każdej funkcji atrybut
+`noredzone`. Jądro i bootloader działają na stosie, na który procesor odkłada ramki przerwań,
+więc przerwanie nadpisałoby zmienne trzymane pod RSP.
+
+Dla `riscv64` bez cech procesora w `proc.xml` kompilator włącza `+m,+a,+c`
+(mnożenie i dzielenie, operacje atomowe, krótkie instrukcje), czyli minimum, które mają
+wszystkie procesory RISC-V z systemem. Bez `+m` dzielenie wymagałoby funkcji `__udivdi3`
+z biblioteki kompilatora C.
+
+Przykładem większego programu bez systemu jest bootloader kboot z KosixOS (`boot/kboot`
+w repozytorium KosixOS): ten sam kod w xore działa jako aplikacja UEFI na x86-64, AArch64
+i RISC-V oraz jako program BIOS-u z etapem startowym w FASM.
 
 ## Jądro z bootloaderem Limine
 

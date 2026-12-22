@@ -39,6 +39,8 @@ const LINK_ONCE_ODR_LINKAGE : i32 = 3;
 const WEAK_ANY_LINKAGE : i32 = 5;
 // LLVMInlineAsmDialect: LLVMInlineAsmDialectIntel
 const INTEL_DIALECT : i32 = 1;
+// Domyślna składnia asemblera (na procesorach innych niż x86 jedyna).
+const ATT_DIALECT : i32 = 0;
 // LLVMUnnamedAddr: LLVMGlobalUnnamedAddr
 const GLOBAL_UNNAMED_ADDR : i32 = 2;
 // LLVMTypeKind: LLVMVoidTypeKind
@@ -191,6 +193,21 @@ public fn global_string(l : Llvm, text : str) -> usize {
     global
 }
 
+public fn const_array(element : usize, values : [usize]) -> usize =
+    llvm_c::LLVMConstArray2(element, llvm_c::pointer_array(values), values.len() as u64);
+
+public fn is_constant(value : usize) -> bool = llvm_c::LLVMIsConstant(value) != 0;
+
+// Prywatna stała globalna (np. tablica literałów) — leży w `.rodata` zamiast na stosie.
+public fn global_constant(l : Llvm, value : usize) -> usize {
+    let global : usize = llvm_c::LLVMAddGlobal(l.module, type_of(value), "const");
+    llvm_c::LLVMSetInitializer(global, value);
+    llvm_c::LLVMSetGlobalConstant(global, 1);
+    llvm_c::LLVMSetLinkage(global, PRIVATE_LINKAGE);
+    llvm_c::LLVMSetUnnamedAddress(global, GLOBAL_UNNAMED_ADDR);
+    global
+}
+
 // ---------- funkcje i bloki ----------
 
 public fn get_function(l : Llvm, name : str) -> usize? {
@@ -213,6 +230,17 @@ public fn add_function_attribute(l : Llvm, function : usize, name : str) -> unit
     let kind : u32 = llvm_c::LLVMGetEnumAttributeKindForName(name, name.len());
     let attribute : usize = llvm_c::LLVMCreateEnumAttribute(l.context, kind, 0);
     llvm_c::LLVMAddAttributeAtIndex(function, FUNCTION_INDEX, attribute);
+}
+
+// `noredzone` dla każdej funkcji z ciałem w module.
+public fn disable_red_zone(l : Llvm) -> unit {
+    let mut function : usize = llvm_c::LLVMGetFirstFunction(l.module);
+    while function != 0 {
+        if llvm_c::LLVMIsDeclaration(function) == 0 {
+            add_function_attribute(l, function, "noredzone");
+        }
+        function = llvm_c::LLVMGetNextFunction(function);
+    }
 }
 
 public fn append_block(l : Llvm, function : usize, name : str) -> usize =
@@ -422,8 +450,9 @@ public fn set_weak(value : usize) -> unit = llvm_c::LLVMSetLinkage(value, WEAK_A
 
 // Wywołanie wstawki asemblera w składni Intel. `constraints` opisuje operandy jak w LLVM
 // (np. `=r,0,~{rax},~{memory}`), `returns` to typ wyniku (void albo struktura wyjść).
-public fn inline_asm(l : Llvm, returns : usize, parameters : [usize], code : str, constraints : str, arguments : [usize]) -> usize {
+public fn inline_asm(l : Llvm, returns : usize, parameters : [usize], code : str, constraints : str, arguments : [usize], intel : bool) -> usize {
     let asm_type : usize = function_type(returns, parameters, false);
-    let callee : usize = llvm_c::LLVMGetInlineAsm(asm_type, code, code.len(), constraints, constraints.len(), 1, 0, INTEL_DIALECT, 0);
+    let dialect : i32 = if intel { INTEL_DIALECT } else { ATT_DIALECT };
+    let callee : usize = llvm_c::LLVMGetInlineAsm(asm_type, code, code.len(), constraints, constraints.len(), 1, 0, dialect, 0);
     call(l, asm_type, callee, arguments)
 }

@@ -310,13 +310,14 @@ public fn check_asm(mut c : Checker, mut a : Analyzer, text : str, text_start : 
     for _ in inputs {
         constraints.push("r");
     }
-    for register in asm::clobbered_registers(source, a.options.asm_registers) {
+    let architecture : str = a.options.asm_architecture;
+    for register in asm::clobbered_registers(source, a.options.asm_registers, architecture) {
         constraints.push(f"~\{{register}\}");
     }
     constraints.push("~\{memory\}");
-    constraints.push("~\{dirflag\}");
-    constraints.push("~\{fpsr\}");
-    constraints.push("~\{flags\}");
+    for register in asm::always_clobbered(architecture) {
+        constraints.push(f"~\{{register}\}");
+    }
 
     let mut input_values : [ExprId] = [];
     for local in outputs {
@@ -334,6 +335,7 @@ public fn check_asm(mut c : Checker, mut a : Analyzer, text : str, text_start : 
         constraints: asm::join(constraints, ","),
         inputs: input_values,
         outputs: output_places,
+        intel: asm::is_x86(architecture),
     };
     add(a, ExprKind::Asm(code), types::UNIT, at)
 }

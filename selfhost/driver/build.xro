@@ -42,6 +42,7 @@ use crate::loader::loader;
 use crate::loader::loader::{Loader, LoadOptions};
 use crate::sema::analyzer;
 use crate::sema::analyzer::{Analyzer, AnalyzeOptions};
+use crate::sema::asm;
 use crate::sema::collect;
 use crate::text::path;
 use crate::text::stderr;
@@ -157,6 +158,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         std_available: hosted,
         asm_instructions: options.asm_instructions.clone(),
         asm_registers: options.asm_registers.clone(),
+        asm_architecture: asm::architecture_of(options.target ?? target::host_triple()),
     });
     collect::run(a, program);
     if a.errors.len() > 0 {
@@ -292,7 +294,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
         let extension : str = if target::is_windows(linked.machine) { ".exe" } else { "" };
         let default_path : str = path::join(state.out_dir, f"{state.name}{extension}");
         let output : str = options.output ?? default_path;
-        if not link_object(state, program, objects, extra_arguments, output, LinkKind::Hosted) {
+        if not link_object(state, program, objects, extra_arguments, output, LinkKind::Hosted, target::is_kosix(linked.machine)) {
             return none;
         }
         produced.push(output);
@@ -308,7 +310,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
                 none => {}
             }
         }
-        if not link_object(state, program, objects, [], elf, LinkKind::Freestanding) {
+        if not link_object(state, program, objects, [], elf, LinkKind::Freestanding, target::is_kosix(linked.machine)) {
             return none;
         }
         if wants_elf {
@@ -340,7 +342,7 @@ fn run_flavor(state : Build, flavor : Flavor, several_flavors : bool, label : st
 }
 
 // Linkuje plik obiektowy; przy błędzie wypisuje go i zwraca `false`.
-fn link_object(state : Build, program : Loader, objects : [str], extra_arguments : [str], output : str, kind : LinkKind) -> bool {
+fn link_object(state : Build, program : Loader, objects : [str], extra_arguments : [str], output : str, kind : LinkKind, kosix : bool) -> bool {
     let parent : str = path::parent(output);
     if parent.len() > 0 {
         compile::create_dir_all(parent);
@@ -360,6 +362,7 @@ fn link_object(state : Build, program : Loader, objects : [str], extra_arguments
         arguments,
         script: state.options.linker_script,
         target: state.options.target,
+        kosix,
     };
     let failure : LinkError = link::link(request) ?? return true;
 
@@ -428,9 +431,13 @@ public fn implicit_modules(hosted : bool) -> [[str]] {
     [["std", "io"], ["std", "rt"], ["std", "fmt"]]
 }
 
-// Katalogi bibliotek dla programu `input`: najpierw `lib/` obok pliku głównego, potem `core`/`std`.
+// Katalogi bibliotek dla programu `input`: najpierw `lib/` obok pliku głównego, potem katalogi
+// z `$XORE_PATH`, na końcu `core`/`std`.
 public fn library_paths(input : str) -> [str] {
     let mut paths : [str] = [path::join(path::parent(input), "lib")];
+    for directory in extra_library_dirs() {
+        paths.push(directory);
+    }
     match bundled_library_dir() {
         some(bundled) => paths.push(bundled),
         none => stderr::write_str(
@@ -440,8 +447,25 @@ public fn library_paths(input : str) -> [str] {
     paths
 }
 
+// `$XORE_PATH` — dodatkowe katalogi bibliotek, rozdzielone `:` (jak `PATH`).
+fn extra_library_dirs() -> [str] {
+    let value : str = env::var("XORE_PATH") ?? return [];
+    let mut directories : [str] = [];
+    let mut start : usize = 0;
+    for end in 0..=value.len() {
+        if end == value.len() or value[end] == ':' as u8 {
+            if end > start {
+                directories.push(value[start..end]);
+            }
+            start = end + 1;
+        }
+    }
+    directories
+}
+
 // Katalog z bibliotekami `core` i `std`. Szukamy kolejno: `$XORE_LIB`,
-// `<katalog programu>/../lib` (instalacja), `<katalog programu>/../../lib` (`selfhost/build`).
+// `<katalog programu>/../lib` (instalacja), `<katalog programu>/../../lib` (`selfhost/build`),
+// `/usr/lib/xore` (system bez `/proc/self/exe`, np. KosixOS).
 fn bundled_library_dir() -> str? {
     let mut candidates : [str] = [];
     match env::var("XORE_LIB") {
@@ -456,6 +480,7 @@ fn bundled_library_dir() -> str? {
         }
         none => {}
     }
+    candidates.push("/usr/lib/xore");
     for directory in candidates {
         for library in ["core", "std"] {
             if fs::is_file(path::join(path::join(directory, library), "lib.xro")) {

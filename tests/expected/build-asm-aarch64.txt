@@ -1,0 +1,9 @@
+$ xore build tests/asm-arch/aarch64.xore --target aarch64-unknown-none-elf --emit elf,ll --out-dir OUT/asm-aarch64
+--- exit: 0
+--- stdout
+   Compiling aarch64
+   Compiling aarch64 (aarch64-unknown-none-elf)
+     Created OUT/asm-aarch64/aarch64.ll
+     Created OUT/asm-aarch64/aarch64.elf
+    Finished
+--- stderr
